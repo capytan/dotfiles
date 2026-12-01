@@ -43,7 +43,8 @@ bash が double quote 内 / unquoted heredoc 本文で**実行**を起こせる�
 意図的な非対称は kind の定義に置き、テストで振る舞いを固定している:
 
 - `key`: validator は `.pub` を除外、settings.json は `N*` なので `.pub` も deny。file tool が厳しい側に倒れているだけ。negation (`Read(!...)`) は `~/.ssh/...` のような anchored ルールから除外できないので揃えきれない
-- `dotenv`: validator はテンプレート (`.example` 等) を除外、settings.json は `.env*` で ask
+- `dotenv`: validator はテンプレート (`.example` 等) を除外、settings.json は `.env*` で ask。validator は名前の途中の `.env` (`prod.env`、glob の `*.env`) も拾わない。settings.json の `.env*` も `prod.env` には当たらないので、ここは揃っている
+- `dotenv` / `home-dir` の直前の文字: validator は直前が英数字・`_`・`*` のときは拾わない (`public.ecr.aws/` のようなドメイン名)。`\` は除外しない (クォートの外の `cat \.env` は `.env` を読むので、`grep '\.env'` の誤検知は残す)
 - `ext` / `key`: validator は cwd の内外を問わず拾う。settings.json の相対パターンは gitignore 意味論で cwd 以下にしか効かない。home 配下の鍵は `~/.ssh/...` で個別に塞いでいる
 - `home-dir` / `home-file`: validator は場所を問わず拾い、settings.json は `~/` 配下だけ。Bash の文字列からは `~` / `$HOME` / 絶対パスを区別できないので、validator は場所を問わないしかない
 - `file-only` (`*key*` 等): settings.json だけ。Bash では false positive が多すぎるので validator は拾わない

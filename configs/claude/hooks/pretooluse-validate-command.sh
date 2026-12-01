@@ -273,6 +273,10 @@ fi
 #   (`id_xmss` 等) の追加は同じ alternation に足す
 # - `.env(rc)?\b` で dotenv と direnv (.envrc) の両方を拾う
 # - `\.(ssh|aws|kube)([/[:space:]]|$)` で末尾なし (ls ~/.ssh) も含めて拾う
+# - `.env` と `.(ssh|aws|kube)` は名前の先頭に来たときだけ拾う。直前が英数字・`_`・`*` なら
+#   別の名前の一部 (`web.env`, `public.ecr.aws/`, `.Config.Env`) か glob (`*.env`)。
+#   除外を列挙で持つのは、引用符・`=`・`<`・`(` などの後ろに来る実パスを取りこぼさないため。
+#   `\` は除外しない: クォートの外の `cat \.env` は bash では `.env` を読む
 # - `.example`/`.template`/`.sample`/`.dist`/`.j2`/`.tpl`/`.pub` はテンプレート・
 #   公開鍵として除外する (誤検知回避)
 # - 具体パスのみ対象 (*key* 等の広い substring は false positive 過多のため validator では拾わない)
@@ -295,7 +299,7 @@ if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '(\bid_(rsa|ed25
 fi
 
 # 9. 機微ファイルへのアクセスを確認 (ask)
-if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$)|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
+if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
   ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube 配下 / secrets・credentials ディレクトリ / .netrc / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
