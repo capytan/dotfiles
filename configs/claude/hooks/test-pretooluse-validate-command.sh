@@ -317,6 +317,64 @@ check allow 'docker run --rm alpine grep -r TODO /src'
 check allow 'git rm -r --cached .'
 check ask 'git rm -r src'
 
+# --- rule 12: 既定ブランチにいるまま、宛先を書かない git push (ask) ---
+# check_cwd <expected> <cwd> <command> — hook 入力の cwd を与える
+check_cwd() {
+  check_raw "$1" "(cwd=$2) $3" "$(jq -nc --arg c "$3" --arg d "$2" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}')"
+}
+
+# 手元の push.default などで判定が変わらないように
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+push_tmp=$(mktemp -d)
+trap 'rm -rf "$push_tmp"' EXIT
+for b in main feat; do
+  git init -q "$push_tmp/$b"
+  git -C "$push_tmp/$b" symbolic-ref HEAD "refs/heads/$b"
+done
+on_main=$push_tmp/main
+on_feat=$push_tmp/feat
+
+check_cwd ask "$on_main" 'git push'
+check_cwd ask "$on_main" 'git push origin'
+check_cwd ask "$on_main" 'git push -u origin HEAD'
+check_cwd ask "$on_main" 'git add x && git commit -q && git push 2>&1 | tail -1'
+check_cwd ask "$on_feat" "git -C $on_main push"
+check_cwd ask "$on_feat" 'git -C ../main push'
+check_cwd ask "$on_feat" 'git push --all origin'
+check_cwd ask "$on_main" "git push origin 'HEAD'"
+check_cwd ask "$on_main" '\git push'
+check_cwd ask "$on_feat" "git -C $push_tmp -C main push"
+check_cwd ask "$on_main" "$(printf 'git status\ngit push')"
+check_cwd allow "$on_feat" "$(printf 'git push \\\n  origin HEAD')"
+# 送り先のブランチを決められない形
+check_cwd ask "$on_feat" 'git -C $W push'
+check_cwd ask "$on_feat" "git -C \"$push_tmp/a b\" push"
+check_cwd ask "$on_feat" "git -C $push_tmp/a\\ b push"
+check_cwd ask "$on_feat" "cd $on_main && git push"
+check_cwd ask "$on_feat" 'git checkout main && git push'
+check_cwd ask "$on_feat" "git --git-dir=$on_main/.git push"
+check_cwd ask "$on_feat" "git --git-dir $on_main/.git push"
+check_cwd allow "$on_feat" 'git --no-pager push'
+check_cwd ask "$on_feat" "GIT_DIR=$on_main/.git git push"
+check_cwd ask "$on_feat" 'git -c push.default=matching push'
+check_cwd allow "$on_feat" 'git push'
+check_cwd allow "$on_feat" 'git push -u origin HEAD'
+check_cwd allow "$on_main" "git -C $on_feat push"
+# 宛先を書いた push は settings.json の ask が受け持つ
+check_cwd allow "$on_main" 'git push origin feat'
+check_cwd allow "$on_main" 'git push --tags'
+check_cwd allow "$on_main" 'git stash push -m wip'
+check_cwd allow "$push_tmp" 'git push'
+git -C "$on_feat" config push.default upstream
+check_cwd ask "$on_feat" 'git push'
+git -C "$on_main" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+git -C "$on_main" tag main
+check_cwd ask "$on_main" 'git push'
+git -C "$on_main" checkout -q --detach
+check_cwd allow "$on_main" 'git push'
+git -C "$on_main" config push.default matching
+check_cwd ask "$on_main" 'git push'
+
 # --- rule 11: rimraf (ask) ---
 check ask 'npx --yes rimraf x'
 check ask 'pnpm dlx rimraf dist'
