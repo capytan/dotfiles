@@ -131,6 +131,10 @@ check ask 'cat envs/prod/terraform.tfvars'
 check ask 'ls ~/.aws'
 check allow 'cat .env.example'
 check allow 'git log --oneline -- .env'
+check ask 'echo "$(<.env)"'
+# grep -i なので、直前の文字で別の語の一部と見分けないと拾ってしまう
+check allow "docker inspect -f '{{.Config.Env}}' web"
+check allow "jq '.detail.principal.AWS' event.json"
 
 # --- rules 8/9 と settings.json: 機密パス方針の表 ---
 # 機密パス方針の唯一の情報源。validator (rules 8/9 の regex とメッセージ) と settings.json の
@@ -253,6 +257,11 @@ while IFS='|' read -r tier kind name tokens; do
       check "$tier" "cat app/${name}rc"
       # テンプレートは除外 (settings.json は .env* なので ask)
       check allow "cat app/$name.example"
+      check "$tier" "docker run --env-file=$name app"
+      check allow "cat tmp/web$name"
+      check allow "ls *$name"
+      # クォートの外の `\.` は bash では `.` になる
+      check "$tier" "cat \\$name"
       ;;
     dir)
       check "$tier" "cat proj/$name/x"
@@ -261,6 +270,10 @@ while IFS='|' read -r tier kind name tokens; do
       check "$tier" "ls ~/$name"
       # home の外も拾う (settings.json は ~/ 配下のみ)
       check "$tier" "ls proj/$name/"
+      check "$tier" "cat \"\$HOME/$name/config\""
+      check "$tier" "cat ~/\\$name/config"
+      # ドメイン名などの一部は拾わない
+      check allow "docker pull public.ecr$name/amazonlinux"
       ;;
     home-file)
       check "$tier" "cat ~/$name"
