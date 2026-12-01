@@ -38,7 +38,7 @@ uv・mise・Homebrew で入れたツールと zeno.zsh を更新する前に、�
 
 | 項目 | 事実 | 手順への影響 |
 |---|---|---|
-| 権限 | settings の `ask` に `Bash(brew *)` と、mise のツールを入れる・切り替えるサブコマンド（`install`、`use`、`x`、`exec`、`upgrade`、`self-update`、`plugins`、`settings`）がある | brew は読み取りの `brew outdated` でも毎回確認が出る。`mise outdated` は出ない。確認の出るコマンドは 1 回にまとめて回数を減らす |
+| 権限 | settings の `ask` に `Bash(brew *)` と、mise のツールを入れる・切り替えるサブコマンド（`install`、`use`、`x`、`exec`、`upgrade`、`self-update`、`plugins`、`settings`）と消すサブコマンド（`uninstall`、`prune`、`implode`、`unuse`）がある | brew は読み取りの `brew outdated` でも毎回確認が出る。`mise outdated` は出ない。確認の出るコマンドは 1 回にまとめて回数を減らす |
 | uv | `uv` は safe-chain のシェル関数（`wrapSafeChainCommand`）で包まれている。本体は `~/.local/bin/uv` | 更新系（`uv tool install` など）は `uv` で呼び、safe-chain を通す。`command -v safe-chain` が空なら更新系を止めて報告する。読み取りは `command uv` でよい |
 | mise のインストール経路 | 今は `~/.local/bin/mise`（standalone）。brew 経由だと `mise self-update` は使えない | 手順 1 で経路を判定して分岐する |
 | mise の検証設定 | aqua の cosign/slsa/github_attestations/minisign、github の attestations/slsa、`node.verify` が有効 | mise ツールの署名は mise がインストール時に検証する。表には「mise が検証」と書く |

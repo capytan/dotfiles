@@ -165,6 +165,8 @@ fi
 # 改行 (bash line continuation `\<nl>` 等) を空白に正規化。
 # grep -qE は行単位処理なので、正規化しないと `git \<nl>push --force` 型の
 # bypass が全 block で成立する
+# rule 12 は語の並びを読むので、行継続だけをつなぎ、コマンドの区切りの改行は残した形を使う
+_COMMAND_LINES=${COMMAND//$'\\\n'/ }
 COMMAND=$(printf '%s' "$COMMAND" | tr '\n' ' ')
 
 # deny 出力ヘルパ: 現行 Claude Code hook 契約 (hookSpecificOutput.permissionDecision) に準拠
@@ -322,5 +324,135 @@ fi
 if echo "$COMMAND" | grep -qE '\brimraf\b'; then
   ask "rimraf は rm -rf と同じ再帰削除です。対象を確認の上で承認してください。"
 fi
+
+# 12. 宛先を書かない git push を、今のブランチが既定ブランチ (main / master / develop) なら確認 (ask)
+# - 宛先を書いた push (`origin main`, `HEAD:main`) は settings.json の ask が拾う。素の `git push`、
+#   `git push origin`、`git push -u origin HEAD` は宛先が今のブランチで決まり、文字列に出ないのでここで読む
+# - --all / --branches は今のブランチに関係なく既定ブランチも送るので、常に確認する
+# - `git -C <path>` は hook 入力の cwd から順に解決する。ワーカーは worktree へ `git -C` で push するので、
+#   -C 付きを一律に確認へ倒すことはしない
+# - 送り先のブランチを決められない形は確認に倒す (fail-closed)。hook はコマンドの実行前の状態しか読めないので、
+#   前の segment の cd や checkout は反映できない。知らない global option も同じ扱い
+# - repo でないか、detached HEAD で push の設定も無いなら確認しない。宛先を書かない push はそこで失敗する
+_DEFAULT_BRANCH_RE='^refs/heads/(main|master|develop)$'
+_PUSH_CONFIG_RE='^push\.default (matching|upstream|tracking)|^remote\.'
+
+# stdout: 確認が要るときの理由 (all / unknown / ブランチ名)。要らなければ何も出さない
+_implicit_default_branch_push() {
+  local segs seg t v i n pos implicit explicit all branch moved=0 redirect cwd=""
+  local -a toks cargs g
+  segs=${_COMMAND_LINES//[$_SEGMENT_SEP_CLASS()]/$'\n'}
+  while IFS= read -r seg; do
+    read -r -a toks <<<"$seg"
+    n=${#toks[@]}
+    [ "$n" -gt 0 ] || continue
+    case "${toks[0]}" in cd | pushd | popd) moved=1; continue ;; esac
+    redirect=0
+    cargs=()
+    i=0
+    while [ "$i" -lt "$n" ]; do
+      t=${toks[$i]//[\\\'\"]/}
+      case "$t" in
+        git | */git) break ;;
+        GIT_DIR=* | GIT_WORK_TREE=*) redirect=1 ;;
+      esac
+      i=$((i + 1))
+    done
+    i=$((i + 1))
+    while [ "$i" -lt "$n" ]; do
+      t=${toks[$i]}
+      v=${toks[$((i + 1))]}
+      case "$t" in
+        -C)
+          i=$((i + 2))
+          case "$v" in
+            *'$'* | *'`'*) redirect=1 ;;
+            \'*[!\'] | \"*[!\"] | \' | \")
+              # 空白を含む path は read -a で分かれている。閉じ引用符の語まで読み飛ばす
+              redirect=1
+              while [ "$i" -lt "$n" ]; do
+                t=${toks[$i]}
+                i=$((i + 1))
+                [ "${t%"${v:0:1}"}" != "$t" ] && break
+              done
+              ;;
+            *\\)
+              # `a\ b` も同じく分かれている。`\` で終わらない語まで読み飛ばす
+              redirect=1
+              while [ "$i" -lt "$n" ]; do
+                t=${toks[$i]}
+                i=$((i + 1))
+                [ "${t%\\}" = "$t" ] && break
+              done
+              ;;
+          esac
+          v=${v//[\'\"]/}
+          case "$v" in '~' | '~/'*) v=$HOME${v#\~} ;; esac
+          cargs+=(-C "$v")
+          ;;
+        -c)
+          case "$v" in push.* | remote.*.push=*) redirect=1 ;; esac
+          i=$((i + 2))
+          ;;
+        -p | -P | --paginate | --no-pager | --no-optional-locks | --no-replace-objects | --no-advice) i=$((i + 1)) ;;
+        -*)
+          # 値を別の語で取るか分からないので、push の語まで読み飛ばす
+          redirect=1
+          while [ "$i" -lt "$n" ] && [ "${toks[$i]//[\\\'\"]/}" != push ]; do i=$((i + 1)); done
+          break
+          ;;
+        *) break ;;
+      esac
+    done
+    [ "$i" -lt "$n" ] || continue
+    case "${toks[$i]//[\\\'\"]/}" in
+      checkout | switch) moved=1; continue ;;
+      push) ;;
+      *) continue ;;
+    esac
+    pos=0 implicit=0 explicit=0 all=0
+    i=$((i + 1))
+    while [ "$i" -lt "$n" ]; do
+      t=${toks[$i]//[\'\"]/}
+      i=$((i + 1))
+      case "$t" in
+        --all | --branches) all=1 ;;
+        --tags | --mirror | --delete | -d) explicit=1 ;;
+        -o | --push-option | --repo | --receive-pack | --exec) i=$((i + 1)) ;;
+        -*) ;;
+        *[\<\>]) i=$((i + 1)) ;;
+        [0-9]*[\<\>]* | [\<\>]*) ;;
+        *)
+          pos=$((pos + 1))
+          [ "$pos" -ge 2 ] || continue
+          case "$t" in HEAD | @) implicit=1 ;; *) explicit=1 ;; esac
+          ;;
+      esac
+    done
+    [ "$all" = 1 ] && { echo all; return; }
+    [ "$explicit" = 1 ] && [ "$implicit" = 0 ] && continue
+    [ "$moved" = 1 ] || [ "$redirect" = 1 ] && { echo unknown; return; }
+    [ -n "$cwd" ] || cwd=$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
+    g=(git -C "${cwd:-$PWD}" "${cargs[@]}")
+    # --short は同名の tag があると heads/main に縮めるので、完全な ref で比べる
+    branch=$("${g[@]}" symbolic-ref -q HEAD 2>/dev/null)
+    [[ "$branch" =~ $_DEFAULT_BRANCH_RE ]] && { echo "${branch#refs/heads/}"; return; }
+    # detached HEAD でも、これらの設定があれば今のブランチ以外を送る
+    "${g[@]}" config --get-regexp '^(push\.default|remote\..*\.push)$' 2>/dev/null |
+      grep -qE "$_PUSH_CONFIG_RE" && { echo unknown; return; }
+  done <<<"$segs"
+}
+
+case "$COMMAND" in
+  *git*push*)
+    _push_reason=$(_implicit_default_branch_push)
+    case "$_push_reason" in
+      '') ;;
+      all) ask "git push --all / --branches は既定ブランチ (main / master / develop) も送ります。送り先を確認の上で承認してください。" ;;
+      unknown) ask "宛先を書かない git push の送り先を決められません (前に cd / checkout がある、-C を展開できない、--git-dir / GIT_DIR= や知らない global option がある、push.default や remote.*.push の設定がある)。既定ブランチ (main / master / develop) を送らないか確認の上で承認してください。" ;;
+      *) ask "今のブランチは既定ブランチ ($_push_reason) です。宛先を書かない git push はこのブランチを送ります。送ってよいか確認の上で承認してください。" ;;
+    esac
+    ;;
+esac
 
 exit 0
