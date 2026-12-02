@@ -1,7 +1,7 @@
 [tools]
 node = "24.22.3"
 "npm:@devcontainers/cli" = { version = "0.91.0", minimum_release_age = "7d" }
-biome = "2.6.8"
+biome = "2.6.9"
 deno = "2.9.8"
 pre-commit = "4.7.0"
 python = "3.14.10"
