@@ -15,6 +15,7 @@ jq -r '.casks[] | "\(.name) \(.installed_versions|join(",")) -> \(.current_versi
 HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --vulnerable <自分で入れた outdated formula ...>    # 現行版に既知の脆弱性があるもの
 ```
 
+- formula・cask の名前を変数で渡すときは、SKILL.md の「Execution Process」の zsh の単語分割の注意に従う
 - `--vulnerable` は名前を付けずに呼ぶと、走査できない formula が 1 つでもあると `Error: Incomplete vulnerability scan for: ...` で止まる。候補の名前を渡す。候補自体が走査できなければ表の advisory 列に「OSV 走査不可」と書く
 - `brew list --installed-on-request` は tap の formula を短い名前（`supabase`）で返し、`brew outdated` は完全名（`supabase/tap/supabase`）で返すので突き合わせに使わない。上の `brew info --json=v2` の `full_name` で突き合わせる
 - 巻き込まれる依存は dry-run で洗い出す。対象に挙げていないパッケージが出たら、それが巻き込み依存

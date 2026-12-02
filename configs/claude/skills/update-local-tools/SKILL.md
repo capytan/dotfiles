@@ -66,6 +66,10 @@ uv・mise・Homebrew で入れたツールと zeno.zsh を更新する前に、�
 
 dotfiles への `git` は 2 か所に向く。本体（`~/dotfiles`。`~/.config/mise/config.toml` は symlink でここの config を指す）は `git -C ~/dotfiles`、手順 4 で作る worktree は `git -C "$WT"` と書いている。本体では fetch・status・pull・`worktree add` など読み取りと main の更新だけを行い、ブランチの切り替えと commit は worktree で行う。始める前に次で cwd を確かめ、`DOTFILES` なら `git -C ~/dotfiles` の `-C ~/dotfiles` を外す（cwd と同じ repo に `-C` を付けない、グローバルの CLAUDE.md の決まり）。シェルの変数は Bash の呼び出しをまたいで残らない。`br`・`WT` は手順 4 で `$TMPDIR/local-tools-state.sh` に書き、使うブロックの先頭で `. "$TMPDIR/local-tools-state.sh"; : "${WT:?}"` と読み込む（`br` は時刻から作るので計算し直すと別の名前になり、`WT` が空だと `git -C ""` が cwd の repo に向く）。
 
+Bash ツールは zsh で動くので、次を守る（`scripts/` は `bash` で呼ぶので対象外）。
+- `path`・`fpath`・`cdpath`・`manpath`・`status`・`argv`・`commands` を変数名に使わない。`path` などは同名の大文字の変数と連動する配列で、代入すると `PATH` などが壊れる（`gh`・`jq` が `command not found` になる）。`status` は読み取り専用、`commands` は特殊な連想配列で代入が失敗し、`argv` は `$@` を書き換える。ほかにも `options` など zsh が定義する名前があるので、`names`・`tool_dir` のような名前にする
+- 引用符なしの `$VAR` は空白でも改行でも単語に分かれない。`names="a b"` を `for x in $names` や `brew upgrade --formula $names` に渡すと 1 つの値として渡る。空白を含まないツール名なら `${=names}` で分けるか `xargs` に渡す。空白を含みうるパス（`/Applications/Visual Studio Code.app` など）は `${=names}` だと途中で切れるので、配列（`paths=(...)` と `"${paths[@]}"`）にする
+
 始める前に本体を origin/main にそろえる。
 
 ```bash
