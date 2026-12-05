@@ -1,6 +1,6 @@
 ---
 name: update-local-tools
-description: uv・mise・Homebrew のローカルツールと zeno.zsh を、サプライチェーン侵害の事前確認（公開から 7 日の見送り、advisory と報道、署名、差分コード）を挟んでから更新する。候補を表にして承認を得てから実行する。「ツール更新して」「ローカルツールを更新」「brew/mise/uv を更新」「brew upgrade して」「mise を最新に」「uv self update して」「zeno を更新」等で発動する。プロジェクトの依存（package.json、pyproject.toml、Gemfile など）の更新には使わない。
+description: uv・mise・Homebrew のローカルツールと gh の拡張（gh extension）と zeno.zsh を、サプライチェーン侵害の事前確認（公開から 7 日の見送り、advisory と報道、署名、差分コード）を挟んでから更新する。候補を表にして承認を得てから実行する。「ツール更新して」「ローカルツールを更新」「brew/mise/uv を更新」「brew upgrade して」「mise を最新に」「uv self update して」「gh extension を更新」「gh の拡張を更新」「zeno を更新」等で発動する。プロジェクトの依存（package.json、pyproject.toml、Gemfile など）の更新には使わない。
 allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion, Agent
 ---
 
@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion, Agent
 
 ## このスキルの目的
 
-uv・mise・Homebrew で入れたツールと zeno.zsh を更新する前に、次の 4 つを候補ごとに確かめる。
+uv・mise・Homebrew で入れたツールと gh の拡張と zeno.zsh を更新する前に、次の 4 つを候補ごとに確かめる。
 
 - 公開直後の版を避ける（公開から 168 時間未満は見送り。以下「7 日ルール」）
 - 侵害報道と advisory を調べる
@@ -19,7 +19,7 @@ uv・mise・Homebrew で入れたツールと zeno.zsh を更新する前に、�
 
 ## 守ること
 
-- 手順 1〜3 は読み取りだけ。承認の前に更新系コマンド（`uv self update`、`uv tool install/upgrade`、`mise self-update`、`mise use`、`mise upgrade`、`brew upgrade`、zeno.zsh の `git checkout`）を実行しない
+- 手順 1〜3 は読み取りだけ。承認の前に更新系コマンド（`uv self update`、`uv tool install/upgrade`、`mise self-update`、`mise use`、`mise upgrade`、`brew upgrade`、`gh extension install/upgrade`、拡張のディレクトリの `mv`、zeno.zsh の `git checkout`）を実行しない
 - 承認の範囲を広げない。承認後に版が変わった（`brew update` をやり直した等）ら表を作り直す
 - 落とした成果物は検証だけに使い、実行しない
 - `~/dotfiles` の本体のブランチを切り替えず（main のまま）、本体で commit しない。mise config と `install.sh` の変更は、origin/main から切った worktree のブランチに commit し、PR にする。merge はしない
@@ -28,7 +28,7 @@ uv・mise・Homebrew で入れたツールと zeno.zsh を更新する前に、�
 
 発動する依頼:
 - 「ツール更新して」「ローカルツールを更新」「brew/mise/uv を更新」
-- 「brew upgrade して」「mise を最新に」「uv self update して」「uv tool を直して」「zeno を更新」
+- 「brew upgrade して」「mise を最新に」「uv self update して」「uv tool を直して」「gh extension を更新」「zeno を更新」
 
 使わないケース:
 - プロジェクトの依存更新（`npm update`、`uv lock --upgrade`、`bundle update` など）→ このスキルの対象外
@@ -45,6 +45,7 @@ uv・mise・Homebrew で入れたツールと zeno.zsh を更新する前に、�
 | mise config | `~/.config/mise/config.toml` は `~/dotfiles/configs/mise/config.toml` への symlink。全ツールを完全な版で固定している | `mise outdated` は `--bump` を付けないと何も出ない |
 | global の config の差し替え | `MISE_GLOBAL_CONFIG_FILE` は global の config を 1 つのファイルに置き換え、`mise use -g` はそのファイルに書く。ただし `$HOME` の下を cwd にすると、`~/.config/mise/config.toml` は project の config として読まれ、global より強い（mise の doc「Configuration」） | `mise use -g` は cwd を `/` にし、`MISE_GLOBAL_CONFIG_FILE` を worktree の config に向けて呼び、その変更を PR にする。ツールはその場で入るが、本体の config は古い版のままなので、新しい版が効くのは merge のあとに本体を pull してから |
 | uv tool の Python | mise の Python（例 `~/.local/share/mise/installs/python/3.13.3`）で入れた uv tool は、その Python が消えると "environment not found" で壊れる | uv tool は `--managed-python --python <PYVER>`（手順 1 で決める minor）を付けて uv が管理する安定版の Python で入れ、mise の Python から切り離す。参照先は `$(uv tool dir)/X/pyvenv.cfg` の `home` で分かる |
+| gh の拡張 | `~/.local/share/gh/extensions/gh-<name>/` に入る。precompiled（Release の asset）と script（repo の clone）がある。gh 本体は brew の formula | 種類ごとに `gh-extension.md` の手順で候補を決め、手順 4 で今のディレクトリを外に移してから `install --pin` で固定して入れる |
 | zeno.zsh | `~/.local/share/zeno` の git clone。上流に tag も release も無いので、`~/dotfiles/install.sh` の `ZENO_COMMIT`（40 桁の sha）で固定している。`install.sh` は clone と、その commit への checkout しかしない | 更新は checkout と、worktree の `install.sh` の `ZENO_COMMIT` の書き換えで行い、PR にする。merge までに本体の `install.sh` を実行すると、古い commit に戻る |
 
 ## 版の上げ方のルール
@@ -55,14 +56,14 @@ uv・mise・Homebrew で入れたツールと zeno.zsh を更新する前に、�
 | 修正版の例外 | 現行版に advisory があり、修正版が 168 時間未満なら、候補に残して表で目立たせ（印 `要判断`）、承認時に個別に決める |
 | mise | メジャー内に留める。python・ruby は minor もメジャー扱いで patch のみ。0.x 系は先頭番号（`0`）だけをメジャーと見なし、minor も上げる |
 | mise の例外: gcloud | 版ごとにメジャー番号が上がる（`588.0.0` → `589.0.0`）ので、メジャー内のルールを外して最新まで上げる。7 日ルールと侵害確認はほかと同じにかける |
-| brew・uv tool | メジャー跨ぎは表で印（`メジャー跨ぎ`）を付け、既定は除外。承認時に選べるようにする。0.x の扱いは mise と同じ |
+| brew・uv tool・gh の拡張 | メジャー跨ぎは表で印（`メジャー跨ぎ`）を付け、既定は除外。承認時に選べるようにする。0.x の扱いは mise と同じ |
 | 候補の条件 | 候補は現在の版より新しいこと。7 日ルールで選んだ版が現在以下なら「候補なし」 |
 | cask・formula | brew は最新版しか入れられない。最新が 168 時間未満なら古い版に下げる手段はないので見送る |
 | zeno.zsh | 公開時刻は GitHub の repository activity API（`GET /repos/{o}/{r}/activity`）の `timestamp`。main に push・PR の merge が届いた、GitHub 側の時刻で、作者が書き換えられる commit の日時は使わない。候補は 168 時間前の時点の main の先頭（その時刻以前で最新の activity の `after`）。168 時間前以前の activity が取れなければ公開時刻不明として見送る（update-nvim-plugins の「版の上げ方のルール」と同じ） |
 
 ## Execution Process
 
-ツールの種類ごとの収集のコマンドと注意は `${CLAUDE_SKILL_DIR}/references/` の `uv.md`・`mise.md`・`brew.md`・`zeno.md` にある。対象に入る種類のファイルだけを、手順 1 の前に Read する。繰り返し使う jq と gh のパイプラインは `${CLAUDE_SKILL_DIR}/scripts/` の script にしてあり、cwd に関わらず `bash "${SKILL_DIR:?}/scripts/<名前>.sh"` で呼ぶ。`SKILL_DIR` は `${CLAUDE_SKILL_DIR}`（references の中では展開されないので、ここに書かれた値を使う）で、使うブロックの先頭で定義し直す。
+ツールの種類ごとの収集のコマンドと注意は `${CLAUDE_SKILL_DIR}/references/` の `uv.md`・`mise.md`・`brew.md`・`gh-extension.md`・`zeno.md` にある。対象に入る種類のファイルだけを、手順 1 の前に Read する。繰り返し使う jq と gh のパイプラインは `${CLAUDE_SKILL_DIR}/scripts/` の script にしてあり、cwd に関わらず `bash "${SKILL_DIR:?}/scripts/<名前>.sh"` で呼ぶ。`SKILL_DIR` は `${CLAUDE_SKILL_DIR}`（references の中では展開されないので、ここに書かれた値を使う）で、使うブロックの先頭で定義し直す。
 
 dotfiles への `git` は 2 か所に向く。本体（`~/dotfiles`。`~/.config/mise/config.toml` は symlink でここの config を指す）は `git -C ~/dotfiles`、手順 4 で作る worktree は `git -C "$WT"` と書いている。本体では fetch・status・pull・`worktree add` など読み取りと main の更新だけを行い、ブランチの切り替えと commit は worktree で行う。始める前に次で cwd を確かめ、`DOTFILES` なら `git -C ~/dotfiles` の `-C ~/dotfiles` を外す（cwd と同じ repo に `-C` を付けない、グローバルの CLAUDE.md の決まり）。シェルの変数は Bash の呼び出しをまたいで残らない。`br`・`WT` は手順 4 で `$TMPDIR/local-tools-state.sh` に書き、使うブロックの先頭で `. "$TMPDIR/local-tools-state.sh"; : "${WT:?}"` と読み込む（`br` は時刻から作るので計算し直すと別の名前になり、`WT` が空だと `git -C ""` が cwd の repo に向く）。
 
@@ -95,6 +96,7 @@ uv 管理の Python の minor（以下 `<PYVER>`）は、uv tool の候補があ
 | uv tool、uv 管理の Python | `uv.md` | `uv tool list --outdated`、壊れた tool、印 `mise の Python`、PyPI の公開日、python-build-standalone のビルド |
 | mise 本体、mise のツール | `mise.md` | インストールの経路（standalone か brew か）、`mise outdated --bump`、メジャー内の候補 |
 | Homebrew | `brew.md` | `brew update` のあと `HOMEBREW_NO_AUTO_UPDATE=1` で outdated、自分で入れた formula、`--vulnerable`、巻き込まれる依存 |
+| gh の拡張 | `gh-extension.md` | `gh extension list`、種類（precompiled・script）、Release の `published_at` か activity API の 168 時間前の default branch の先頭 |
 | zeno.zsh | `zeno.md` | `ZENO_COMMIT` と、activity API の 168 時間前の main の先頭 |
 
 ### 手順 2: 侵害の事前確認（候補ごと）
@@ -113,8 +115,9 @@ uv 管理の Python の minor（以下 `<PYVER>`）は、uv tool の候補があ
 | uv 管理の Python のビルド | python-build-standalone のリリース（手順 1 で分かった tag）の `published_at`。CPython の版の公開日ではなく、uv が取りに行くビルドの公開日で数える |
 | uv tool | PyPI の `upload_time_iso_8601` |
 | mise ツール | `mise ls-remote <tool>@<prefix> -J` の `created_at` |
+| gh の拡張（precompiled） | GitHub Release の `published_at`。goreleaser の draft から公開する repo もあるので `created_at` は使わない |
 | brew formula・cask | tap の commit 日。パスは `brew info --json=v2 <name>` の `.ruby_source_path`、repo は `.tap`（`homebrew/core` → `Homebrew/homebrew-core`、`<o>/<r>` → `<o>/homebrew-<r>`） |
-| zeno.zsh | 手順 1 の activity の `timestamp`。commit の日時は使わない |
+| zeno.zsh、gh の拡張（script） | 手順 1 の activity の `timestamp`。commit の日時は使わない |
 
 brew の tap の commit 日の取り方は `brew.md` にある。
 
@@ -126,7 +129,7 @@ gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghs
 ```
 
 - 現在の版・候補の版がそれぞれ `vulnerable_version_range` に入るかを見る。現行版が影響を受けるなら修正版の例外ルールを適用する
-- ecosystem は uv tool が `pip`、mise の npm backend が `npm`
+- ecosystem は uv tool が `pip`、mise の npm backend が `npm`、Go で書かれた gh の拡張が `go`
 - WebSearch で `<tool> <version> compromised OR malicious OR "supply chain"` を調べる。出典が 1 つしかない主張や、版の合わない記事は「未確認」として表の注記に書く
 
 #### 2-3. 署名・checksum
@@ -140,7 +143,8 @@ gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghs
 | uv tool | PyPI の provenance を `curl -s -H 'Accept: application/vnd.pypi.integrity.v1+json' https://pypi.org/integrity/<name>/<version>/<file>/provenance` で取る。404 なら「provenance なし（PyPI の hash のみ）」 |
 | brew formula | 手順 4 で `HOMEBREW_VERIFY_ATTESTATIONS=1` を付ける（homebrew/core と対応 tap の bottle）。それ以外の tap は「formula の sha256 のみ」 |
 | brew cask | cask に書かれた sha256 を brew が照合する。`sha256 :no_check` の cask は表で目立たせる |
-| zeno.zsh | 署名は無い。表には「署名なし（commit で固定）」 |
+| gh の拡張（precompiled） | 一時ディレクトリに asset を落として `gh attestation verify <file> --repo <o>/<r>`。無ければ「署名なし（checksum 一致）」と書き、checksums のファイルと API の `digest` に合うかを見る。手順は `gh-extension.md` |
+| zeno.zsh、gh の拡張（script） | 署名は無い。表には「署名なし（commit で固定）」 |
 
 一時ディレクトリは `mktemp -d` で作り、検証が終わったらファイルを消してから `rmdir` する。落とした成果物は実行しない。
 
@@ -153,23 +157,23 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 ```
 
 見る箇所:
-- `.github/workflows/` のうち release・publish・sign・build 系（`uses:` が SHA 固定か、外部からの `curl | sh`、`secrets.` の新しい使い方）
+- `.github/workflows/`、特に release・publish・sign・build 系と `.goreleaser.yml`（`uses:` が SHA 固定か、外部からの `curl | sh`、`secrets.` の新しい使い方）
 - install/build スクリプト（`build.rs`、`setup.py`、`install*.sh`、`Makefile`、npm の `postinstall`）
 - 依存の追加（`Cargo.toml`、`pyproject.toml`、`package.json`、`go.mod` の新しい依存）
 - 難読化・base64（長い base64 文字列、`eval`、`exec(`、`\x` の羅列）
 
-- script は、変更ファイルの一覧と、release・publish・sign・build 系の workflow の差分のうち上の危険箇所に当たる行を出す
+- script は、変更ファイルの一覧と、workflow と `.goreleaser.yml` の差分のうち上の危険箇所に当たる行を出す
 - 差分が大きい（数千 commit、300 ファイル超）ときは上の危険箇所だけを読み、表に「危険箇所のみ確認」と書く
 - ソース非公開（1password-cli、cursor など）や upstream の repo が分からないものは「コード確認不可」と書く
-- brew の revision だけの更新は `brew.md`、zeno.zsh のコード確認は `zeno.md` の「手順 2-4」に従う
+- brew の revision だけの更新は `brew.md`、gh の拡張と zeno.zsh のコード確認はそれぞれ `gh-extension.md`・`zeno.md` の「手順 2-4」に従う
 
 #### 判定
 
 | 判定 | 条件 |
 |---|---|
-| 更新可 | 168 時間以上、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される）、危険箇所に異常なし |
+| 更新可 | 168 時間以上、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される。署名の無い物は checksum が合うか commit で固定できればよい）、危険箇所に異常なし |
 | 見送り | 168 時間未満、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
-| 要判断 | 修正版の例外、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、zeno.zsh の `基準が 168 時間未満`・force push |
+| 要判断 | 修正版の例外、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`） |
 
 巻き込み依存が「見送り」なら、その親も「見送り」にする。同じように、uv 管理の Python のビルドが「見送り」なら、それを使う uv tool の行も「見送り（Python のビルドが 168 時間未満）」にし、168 時間を超える時刻を書く。
 
@@ -181,8 +185,8 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 |---|---|---|---|---|---|---|---|
 
 - 経過時間は `155 時間（6.5 日）` のように時間と日数を並べて書く。基準時刻も表の上に書く
-- 種類（uv 本体・uv tool・uv 管理の Python・mise 本体・mise ツール・brew formula・brew cask・巻き込み依存・zeno.zsh）ごとに見出しで分ける
-- zeno.zsh の行は、現在 → 候補を commit の短い sha で書く
+- 種類（uv 本体・uv tool・uv 管理の Python・mise 本体・mise ツール・brew formula・brew cask・巻き込み依存・gh の拡張・zeno.zsh）ごとに見出しで分ける
+- zeno.zsh と script の gh の拡張の行は、現在 → 候補を commit の短い sha で書く
 - uv 管理の Python の行は、ツール名に `cpython-<PYVER>.<patch>+<tag>`、コード確認に「対象外（CPython のビルド）」と書く
 - 候補なしのツールは載せない。見送りは理由を判定の列に書く
 - 表のあとに AskUserQuestion で承認を取る。最初の質問の選択肢は「更新可だけ実行」「更新可と要判断を選んで実行」「やめる」
@@ -192,7 +196,8 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 ### 手順 4: 承認分だけ更新する
 
 順序と失敗時の扱い:
-- uv 本体 → mise 本体 → mise ツール → brew → uv tool → zeno.zsh の順に 1 つずつ実行する
+- uv 本体 → mise 本体 → mise ツール → brew → uv tool → gh の拡張 → zeno.zsh の順に 1 つずつ実行する
+- gh の拡張を brew のあとにするのは、gh 本体が brew の formula で、拡張を入れる gh を先に上げておくため
 - uv tool を最後にするのは、mise の Python を参照したままの tool が mise の更新で壊れることがあるため。mise の python を更新したら、手順 1 の uv tool の一覧を取り直し、壊れたものを表に足して承認を取り直す
 - どれかが失敗したら、エラー処理の表の「更新コマンドの失敗」に従う
 
@@ -216,6 +221,7 @@ git -C ~/dotfiles worktree add -b "$br" "$WT" origin/main
 | uv tool（メジャー内の更新） | `uv tool upgrade <name> --managed-python --python <PYVER> --exclude-newer "7 days"` |
 | uv tool（メジャー内に固定したい） | `uv tool install '<name>>=<cur>,<<next_major>' --managed-python --python <PYVER> --exclude-newer "7 days"` |
 | 壊れた uv tool、印 `mise の Python` の uv tool | `uv tool install <name> --reinstall --managed-python --python <PYVER> --exclude-newer "7 days"`。receipt に index があれば `--default-index <url>` を付ける。メジャー跨ぎを避けるなら上の範囲指定を使う |
+| gh の拡張 | 今のディレクトリを外に移してから `gh extension install <o>/<r> --pin <tag か sha>`（拡張ごと）。コマンド、確かめ方と失敗時は `gh-extension.md` の「手順 4」 |
 | zeno.zsh | `git -C ~/.local/share/zeno checkout --quiet --detach <cand>` が通ってから、`$WT/install.sh` の `ZENO_COMMIT` を `cand` の 40 桁の sha に Edit で書き換える（checkout が失敗したら書き換えずに止める） |
 
 - uv tool の呼び方は `uv.md` の「手順 4」に従う。mise の config の書き換えと推移的な依存の扱いは `mise.md` の「手順 4」に従う
