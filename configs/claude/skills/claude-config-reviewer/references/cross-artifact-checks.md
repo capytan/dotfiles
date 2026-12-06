@@ -1,6 +1,6 @@
 # Cross-Artifact Checks
 
-> Referenced during Phase 3 (Report) for Cross-Artifact Summary.
+> Run in SKILL.md step 3 (report) for the cross-artifact findings.
 > These checks detect issues spanning multiple configuration artifact types.
 
 last_updated: 2026-11-19

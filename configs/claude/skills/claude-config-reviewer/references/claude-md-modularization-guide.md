@@ -2,7 +2,7 @@
 
 last_updated: 2026-11-19
 
-> Referenced in Phase 4 when proposing CLAUDE.md splits.
+> Read in SKILL.md step 4 when proposing CLAUDE.md splits.
 
 ---
 

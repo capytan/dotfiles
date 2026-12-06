@@ -1,6 +1,6 @@
 # Community Best Practices
 
-> This file is auto-updated in Phase 0 (Research).
+> Updated only when the user asks for a refresh (`refresh.md`).
 > Collects insights not found in official docs but backed by community traction.
 >
 > **Credibility tags:**
@@ -357,7 +357,7 @@ Strengthens the "move on-demand knowledge to skills, not CLAUDE.md" recommendati
 
 > Hands-on run (2026-10-03, Claude Code 2.1.286, Opus 5.5, ~10,700 chars of CLAUDE.md + AGENTS.md): 9 findings, 7 applied; "Most findings were about stale or inconsistent config references", almost no older-model prompting. Five medium-confidence findings proposed deleting dated incident records; the author judged them evidence that prevents repeated mistakes and moved them to a separate records file instead. Recommendation: check each finding against the original, move text that exists for a reason rather than deleting it, and re-check real work after removing an instruction.
 
-> Source: https://arte.itlibra.com/en/articles/claude-code-doctor-prompt-audit (published 2026-10-03, updated 2026-10-23; retrieved 2026-10-28). Feeds Phase 4 fix principle: a dated incident line in CLAUDE.md is a *relocate* candidate (to a rules file, skill, or doc), not a *delete* candidate, when it encodes a still-reproducible failure.
+> Source: https://arte.itlibra.com/en/articles/claude-code-doctor-prompt-audit (published 2026-10-03, updated 2026-10-23; retrieved 2026-10-28). Feeds the fix step: a dated incident line in CLAUDE.md is a *relocate* candidate (to a rules file, skill, or doc), not a *delete* candidate, when it encodes a still-reproducible failure.
 
 #### Oct 2026 JA sources
 

@@ -1,6 +1,6 @@
 # Skill Community Best Practices
 
-> This file is auto-updated in Phase 0 (Research).
+> Updated only when the user asks for a refresh (`refresh.md`).
 > Collects SKILL.md-related insights not found in official docs but backed by community traction.
 >
 > **Credibility tags:**

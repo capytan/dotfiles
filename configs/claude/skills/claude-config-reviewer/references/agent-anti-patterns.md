@@ -1,6 +1,6 @@
 # Agent Anti-Pattern Catalog
 
-> Referenced during Phase 2, criterion E (Anti-patterns) for agent file reviews.
+> Read by `agents/assessor.md`, criterion E (Anti-patterns).
 > Each pattern has a severity: Critical / Major / Minor.
 
 last_updated: 2026-11-19

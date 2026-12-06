@@ -1,286 +1,60 @@
 ---
 name: claude-config-reviewer
-description: |
-  Reviews individual Claude Code config files (CLAUDE.md, SKILL.md, agent definitions) against researched best practices, producing per-file quality reports with 100-point scoring.
-  Use when the user asks to review or improve the quality of specific config files. For diagnosing runtime symptoms (rules ignored, hooks misfire, MCP fails, skills don't trigger), use the `auditing-claude-config` skill instead.
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch
+description: Claude Code の設定ファイル（CLAUDE.md、`.claude/rules/*.md`、SKILL.md、agent の定義）を 1 本ずつ references の基準に照らして読み、問題点と、消す・移す・直すの案を指摘の一覧にする。「CLAUDE.md をレビューして」「このスキルを見直して」「agent の定義を改善して」「設定ファイルの品質を見て」等で発動する。基準を作り直すのは「基準を更新して」と頼まれたときだけ。動かなくて困っているとき（ルールが無視される、hook が動かない、MCP に繋がらない、スキルが発動しない）は `auditing-claude-config` を使う。
+allowed-tools: Read, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch
 ---
 
-# Claude Code Config Reviewer
+# Claude Code の設定ファイルのレビュー
 
-Review and improve Claude Code configuration files — CLAUDE.md, SKILL.md,
-and agent definitions (.md). Researches official documentation and
-community-backed insights, then updates its own evaluation criteria.
+基準は `${CLAUDE_SKILL_DIR}/references/` にあるものを正にする。cwd はレビューする側のリポジトリなので、references と agents は必ずこの絶対パスで読む。
 
-## Workflow Overview
+基準を作り直すのは、利用者が「基準を更新して」「best practice を調べ直して」と頼んだときだけで、手順は `references/refresh.md`。それ以外は今の references を使い、`grep -h '^last_updated' "${CLAUDE_SKILL_DIR}"/references/*.md | sort | head -1` が 30 日より古ければ報告の末尾に 1 行書く。
 
-```
-Phase 0: Research (investigate & update best practices for all artifact types)
-    ↓
-Phase 1: Discovery (find CLAUDE.md, SKILL.md, and agent files)
-    ↓
-Phase 2: Quality Assessment (score each file against type-specific criteria)
-    ↓
-Phase 3: Report (per-file scores + cross-artifact summary)
-    ↓
-Phase 4: Fix Proposals & Apply (after user approval)
-```
+## 1. 対象を集める
 
-## Paths
-
-Skill directory: `${CLAUDE_SKILL_DIR}/`
-Reference files: `${CLAUDE_SKILL_DIR}/references/`
-
-⚠️ Always use these absolute paths for Glob/Read. The current working directory is the project being reviewed, not this skill's directory.
-
----
-
-## Phase 0: Research — Investigate & Update Best Practices
-
-Best practices evolve fast, so the freshness policy below decides when to research
-before reviewing. Reference files live in the `references/` directory.
-
-### Freshness Policy
-
-**Run Phase 0 whenever any reference file's `last_updated` is more than 1 day behind today.**
-
-Check every `references/*.md` file's `last_updated` field (`changelog.md` included). If any file is >1 day stale, refresh all references in this pool (research is cheap to batch; selective refresh creates inconsistency). Set `last_updated: YYYY-MM-DD` to today on every file updated.
-
-### Research Steps
-
-#### Step 1: Official Documentation
-
-1. **context7 MCP** — `resolve-library-id` for "claude code", then `query-docs` for CLAUDE.md, skills, and agents. If context7 is unavailable, skip and rely on Steps 2-3
-2. **Anthropic website** — `WebSearch` for latest best practices on `code.claude.com` and `docs.anthropic.com`
-3. **Official skill docs** — `WebFetch` https://code.claude.com/docs/en/skills and https://code.claude.com/docs/en/sub-agents
-
-#### Step 2: Community Insights
-
-Research practices with community traction. Sources: GitHub (starred repos, issues), tech blogs, Zenn, Qiita, dev.to, Reddit. Judge by stars, likes, citations.
-
-#### Credibility Tiers
-
-Tag findings per credibility tier defined in each reference file's header (`[official]`, `[semi-official]`, `[community:high]`, `[community:mid]`, `[community:low]`). Only `[community:mid]` and above feed into scoring criteria.
-
-#### Step 3: Diff & Update
-
-Read these six files — they are the inputs Phase 0 compares findings against:
-
-| Pool | Official | Community |
-|------|----------|-----------|
-| CLAUDE.md | `references/claude-md-official-best-practices.md` | `references/claude-md-community-practices.md` |
-| SKILL.md | `references/skill-official-best-practices.md` | `references/skill-community-practices.md` |
-| Agent | `references/agent-official-best-practices.md` | `references/agent-community-practices.md` |
-
-- Compare findings against those files
-- When official and community sources conflict, prioritize official but note the conflict
-- Propagate anything that changes scoring into the matching `*-quality-criteria.md` and `*-anti-patterns.md`, and into `references/cross-artifact-checks.md` when a Phase 3 check is affected
-- Record what changed as a new entry in the matching `## <file>.md` section of `references/changelog.md` (create the section, in alphabetical order, if the file has none), not inside the reference file itself (assessors read the criteria and anti-patterns files in full on every scoring run, so a changelog there costs tokens each time)
-- Set `last_updated` to today on **every** `references/*.md` file, including ones you did not otherwise change and `changelog.md` (the freshness policy checks all of them)
-
-### Recording Rules
-
-- Save source text as direct quotes, not summaries
-- Always record source URLs (broken links can be detected later, but missing URLs can never be verified)
-- Tag each item with its credibility tier
-- Record retrieval date (freshness matters especially for community insights)
-
----
-
-## Phase 1: Discovery — Find All Configuration Files
-
-Find all Claude Code configuration files in the target repo.
-If the user specifies a scope (e.g., "review my skills only"), honor that. Otherwise review all types.
-
-### CLAUDE.md Files
+利用者が範囲を言えばそれに従う。言わなければ次を集め、CLAUDE.md（rules を含む）、SKILL.md、agent の 3 つの pool に分ける。
 
 ```bash
-find . -maxdepth 5 \( -name "CLAUDE.md" -o -name "CLAUDE.local.md" \) 2>/dev/null | head -30
+find . -maxdepth 5 \( -name CLAUDE.md -o -name CLAUDE.local.md -o -path '*/.claude/rules/*.md' \) -not -path '*/node_modules/*' 2>/dev/null
+find . -maxdepth 5 -name SKILL.md -not -path '*/node_modules/*' 2>/dev/null
+find . -maxdepth 3 -path '*agents/*.md' ! -path '*/skills/*/agents/*' 2>/dev/null
 ```
 
-Also check `~/.claude/CLAUDE.md` (global defaults), `.claude/rules/*.md` (auto-loaded rules), and `.claude/settings.json` (consistency with hooks).
+`~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills/*/SKILL.md`、`~/.claude/agents/*.md` も足す。frontmatter に `metadata:` があるスキルは `gh skill` が管理していて手で直さないので、`grep -l '^metadata:' <SKILL.md の一覧>` で拾って対象から外す。
 
-### SKILL.md Files
+## 2. pool ごとにサブエージェントで読む
 
-```bash
-find . -maxdepth 5 -name "SKILL.md" 2>/dev/null | head -30
-```
+空でない pool ごとに 1 体、1 つのメッセージに並べて起こす。プロンプトは `agents/assessor.md` の全文に、pool の名前（`claude-md`、`skill`、`agent`）、対象のパスの一覧、`.claude/settings.json` の hook の有無などの集めた事情を足したもの。assessor の中の `${CLAUDE_SKILL_DIR}` は展開した絶対パスに置き換える（サブエージェントは展開しない）。
 
-Also check `~/.claude/skills/*/SKILL.md`.
+サブエージェントが落ちたらその pool を「評価できなかった」として続ける。
 
-### Agent Definition Files
+## 3. 報告する
 
-```bash
-find . -maxdepth 3 -path "*agents/*.md" ! -path "*/skills/*/agents/*" 2>/dev/null | head -30
-```
-
-Also check `~/.claude/agents/*.md`.
-
-### File Type Classification
-
-| Type | Location | Scope | Check |
-|------|----------|-------|-------|
-| Project root | `./CLAUDE.md` | Team-shared (git) | Primary review target |
-| Local override | `./CLAUDE.local.md` | Personal (gitignored) | Sensitive info placed here correctly? |
-| Global | `~/.claude/CLAUDE.md` | All projects | No project-specific content leaking in? |
-| Subdirectory | `./packages/*/CLAUDE.md` | Team-shared | No duplication with root? |
-| Rule files | `.claude/rules/*.md` | Team-shared | Properly separated from CLAUDE.md? |
-| Skill definition | `.claude/skills/*/SKILL.md` | Per-skill | Best practices compliance? |
-| Agent definition | `.claude/agents/*.md` | Per-agent | Best practices compliance? |
-
----
-
-## Phase 2: Quality Assessment (Parallel Subagents)
-
-Classify discovered files into three pools (CLAUDE.md / SKILL.md / Agent).
-For each non-empty pool, dispatch a subagent with its own context window.
-Skip empty pools (mark as N/A in the report).
-
-### Dispatch Process
-
-For each non-empty pool, in a **single message with parallel Agent tool calls**:
-
-1. Read the assessor definition from this skill's `agents/` directory
-2. Compose the Agent tool prompt by combining the full assessor file content (role, criteria paths, process, output format), the list of file paths to review, and relevant Discovery context (file classifications, related settings). Replace `${CLAUDE_SKILL_DIR}` in the assessor content with the resolved absolute path — the subagent does not expand it
-3. Dispatch via Agent tool
-
-### Assessors
-
-| Pool | Assessor File | Criteria | Categories |
-|------|--------------|----------|------------|
-| CLAUDE.md | `agents/claude-md-assessor.md` | `references/claude-md-quality-criteria.md` | A-G (100 pts) |
-| SKILL.md | `agents/skill-assessor.md` | `references/skill-quality-criteria.md` | A-H (100 pts) |
-| Agent | `agents/agent-assessor.md` | `references/agent-quality-criteria.md` | A-G (100 pts) |
-
-Each assessor reads its own criteria and anti-patterns files, scores every file, runs codebase cross-reference checks, and returns structured results.
-
-### Output Contract & Error Handling
-
-Each subagent returns structured markdown: per-file score table (Category | Score | Max | Findings), per-file issues (severity-tagged) and strengths, Pool Summary (file count, average score, issue counts by severity).
-
-- Subagent failure or timeout → note the failure, continue with remaining subagents
-- File cannot be read → skip it, record the skip in the pool summary
-- All dispatched subagents must complete before proceeding to Phase 3
-
----
-
-## Phase 3: Report
-
-**Always output the report before making any changes.** Let the user understand the situation first.
-
-### Aggregating Subagent Results
-
-1. Collect structured output from all dispatched subagents (failed → "Assessment failed"; empty pool → "N/A — no files discovered")
-2. Compile per-file assessments using the template below
-3. Read `references/cross-artifact-checks.md` and run all cross-artifact checks using the combined results
-4. Generate the Cross-Artifact Summary
-
-### Per-Type Report Template
+修正の前に必ず出す。assessor の指摘をファイルごとに並べ、`references/cross-artifact-checks.md` の検査を全部かけて横断の指摘を足す。
 
 ```markdown
-## Config Review Report
+## 設定ファイルのレビュー
 
-### Summary
-- Files reviewed: X (CLAUDE.md: N, Skills: N, Agents: N)
-- Average score: XX/100 (Grade: X)
-- Best practices reference date: YYYY-MM-DD
+対象: N 本（CLAUDE.md: n、SKILL.md: n、agent: n）。基準の日付: YYYY-MM-DD
 
-### Per-File Assessment
+### <ファイルのパス>
+- [Critical|Major|Minor] L<行>: <問題点>。<消す・移す・直す の案>（<基準の名前>）
+- 残す: L<行>: <基準に当たるが残す理由>
 
-#### [file path]
-**Score: XX/100 (Grade: X)**
+### 横断の指摘
+- [重さ] <検査の名前>: <問題点と関わるファイル>。同じ決まりが 2 か所以上にあれば、どこを正にするか
 
-| Category | Score | Findings |
-|----------|-------|----------|
-| ... | ... | ... |
-
-**Issues Found:** [Critical/Major/Minor list]
-**Strengths:** ...
+### 評価できなかったもの
+- <パスか pool>: <理由>
 ```
 
-### Cross-Artifact Summary
+点数と等級は付けない。指摘の無いファイルは「指摘なし」の 1 行にする。評価できなかったものが無ければ、その節を消す。
 
-Always include when reviewing multiple artifact types (even when scope is limited):
+## 4. 直す
 
-```markdown
-### Cross-Artifact Summary
-- CLAUDE.md: X files, avg XX/100
-- Skills: X files, avg XX/100
-- Agents: X files, avg XX/100
-- Cross-cutting issues: ...
-```
+利用者が承認した指摘だけを直す。
 
-Run every check listed in the Contents line of `references/cross-artifact-checks.md` — the reference is the single source of truth; do not enumerate checks here (they drift on every Phase 0 run).
-
-### Grading Scale
-
-| Grade | Score | Meaning |
-|-------|-------|---------|
-| S | 95-100 | Exemplary — a reference for other projects |
-| A | 85-94 | Excellent — only minor improvements possible |
-| B | 70-84 | Good — some improvements needed |
-| C | 50-69 | Needs improvement — key information missing |
-| D | 30-49 | Insufficient — major revision needed |
-| F | 0-29 | Not functioning effectively |
-
----
-
-## Phase 4: Fix Proposals & Apply
-
-After presenting the report, get user approval before making changes.
-
-### Proposal Format
-
-Present each fix as a diff with per-section token impact quantified — full template and worked example in [references/phase4-fix-format.md](references/phase4-fix-format.md). Summary:
-
-- Each fix: file path + section name, one-line reason, severity, line count delta, ~tokens saved, diff block
-- After all fixes: savings summary table (Section / Action / Lines Saved / ~Tokens Saved / Total)
-- Estimate: word count × ~1.3 (English) or ~2.0 (Japanese/mixed) — rough guide, not exact
-
-### Fix Principles
-
-1. **Minimal changes** — only what's needed; no drive-by refactoring
-2. **Respect existing structure** — preserve the user's style and organization
-3. **Cite the basis** — reference the specific best practice for each fix
-4. **Quantify the impact** — every proposal includes line count and estimated token savings
-5. **Suggest modularization** — for CLAUDE.md: propose `.claude/rules/` extraction for sections over 30 lines
-6. **Show the end state** — for files under ~50 lines, present a complete rewrite of the proposed file; for longer files, the diffs are the end state
-7. **Preserve YAML frontmatter** — for SKILL.md and agent fixes, maintain frontmatter structure and `---` delimiters
-8. **Name changes require renames** — if `name` field changes, note that directory (skills) or file (agents) must also be renamed
-
-### Modularization Decision Guide (CLAUDE.md)
-
-See [references/claude-md-modularization-guide.md](references/claude-md-modularization-guide.md) for details.
-
-| Method | Best For |
-|--------|----------|
-| `.claude/rules/*.md` | Rules that should always load (auto-loaded) |
-| `paths:`-scoped `.claude/rules/*.md` or a skill | Info needed only for specific files or tasks |
-| `@path` in CLAUDE.md | Files that must always load (imports expand at launch; they don't defer context) |
-| Subdirectory CLAUDE.md | Package-specific info in monorepos |
-
----
-
-## Reference Files
-
-Evaluation criteria and templates. Updated during Phase 0 research.
-
-Each pool has 4-5 references; suffix indicates which phase opens it (`*-official-best-practices.md` / `*-community-practices.md` for **Phase 0**; `*-quality-criteria.md` / `*-anti-patterns.md` for **Phase 2**; `claude-md-modularization-guide.md` for **Phase 4 CLAUDE.md fixes**; `changelog.md` for **Phase 0** recording only):
-
-- `references/claude-md-*.md` — CLAUDE.md pool (5 files)
-- `references/skill-*.md` — SKILL.md pool (4 files)
-- `references/agent-*.md` — Agent pool (4 files)
-- [references/cross-artifact-checks.md](references/cross-artifact-checks.md) — **Phase 3** validations
-- [references/changelog.md](references/changelog.md) — **Phase 0** change history of every reference file (one section per file)
-- [references/phase4-fix-format.md](references/phase4-fix-format.md) — **Phase 4** fix-proposal template & worked example
-
----
-
-## Self-Update Guidelines
-
-Rules for updating this skill's references (content rules live in Phase 0 Recording Rules):
-
-1. **Show the diff** — record what changed in the reference's section of `references/changelog.md` (never add a `## Changelog` section to the reference file itself)
-2. **Preserve custom criteria** — items not found in official docs (e.g., behavioral impact assessment) are tagged `[custom]` and retained
-3. **Official wins on conflict** — but confirm with the user before removing custom criteria
-4. **Update all artifact types** — when researching, check for updates across CLAUDE.md, SKILL.md, and agent best practices
+- 直すのは指摘の箇所だけで、ついでの整理をしない。書き手の文体と構成を保つ
+- 1 件ずつ、ファイルと節と行数の増減を示してから Edit する。50 行より短いファイルは直した全文、長いファイルは diff を見せる
+- SKILL.md と agent は frontmatter を保つ。`name` を変えるなら、ディレクトリ（スキル）かファイル（agent）の改名も要ると書く
+- CLAUDE.md の 30 行を超える節は、`.claude/rules/`、スキル、hook のどこへ移すかを `references/claude-md-modularization-guide.md` で決め、移す先のファイルも示す
