@@ -2,7 +2,7 @@
 
 last_updated: 2026-11-19
 
-> Referenced during Phase 2, criterion F (Anti-patterns).
+> Read by `agents/assessor.md`, criterion F (Anti-patterns).
 > Each pattern has a severity: Critical / Major / Minor.
 
 ---

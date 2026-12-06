@@ -1,6 +1,6 @@
 # SKILL.md Quality Criteria
 
-> Referenced during Phase 2 (Quality Assessment) for SKILL.md reviews.
+> Read by `agents/assessor.md`.
 > Derived from the skill-reviewer agent's check items A-J, updated with 2026-04 official guidance.
 >
 > **Source tags:**
@@ -16,7 +16,7 @@ last_updated: 2026-11-19
 
 ## Contents
 
-Criteria & Scoring (100 points total):
+Criteria:
 - A. Frontmatter Correctness (15)
 - B. Conciseness & Token Cost (15)
 - C. Degrees of Freedom (10)
@@ -26,9 +26,9 @@ Criteria & Scoring (100 points total):
 - G. Anti-patterns (10)
 - H. Behavioral Impact (10)
 
-Plus: Supplementary Checks (advisory), Grading Scale
+Plus: Supplementary Checks (advisory)
 
-## Criteria & Scoring (100 points total)
+## Criteria
 
 ### A. Frontmatter Correctness (15 points)
 
@@ -187,7 +187,7 @@ Per section: **High** = changes decisions, **Medium** = clarifies ambiguity, **L
 
 **Bundled-skill invocation control** `[official]` (added 2026-07-25): as of v2.1.215 `/verify` and `/code-review` run **only when the user invokes them** — Claude cannot auto-run them, and they cannot be preloaded into subagents via the agent `skills` field. Flag any skill or agent that instructs Claude to "run `/code-review`" or preloads it as a broken instruction. **Local `verify`/`simplify` auto-run (added 2026-10-28, v2.1.286)** `[official]`: "When a session starts with a skill named `verify` or `simplify` in place, Claude Code's commit instructions tell Claude to run it right before each commit, except for changes to docs or tests" — only for enterprise/personal/project/`--add-dir` skills or `.claude/commands/` files Claude can invoke, not bundled/plugin/claude.ai ones, and not when `includeGitInstructions` is off (code.claude.com/docs/en/skills, retrieved 2026-10-28). Advisory: a local skill with either name should be a fast, side-effect-free check; otherwise rename it or set `disable-model-invocation: true`.
 
-**`/doctor prompt-audit`** `[official]` (added 2026-10-28, v2.1.283): "To have Claude check your instruction files for outdated or conflicting content, run `/doctor prompt-audit` … By default, the audit covers your CLAUDE.md, CLAUDE.local.md, and AGENTS.md files, plus the rules, skills, commands, subagents, and output styles under `.claude/` and `~/.claude/`" — one path can be passed (`/doctor prompt-audit .claude/skills/deploy`); it runs through the bundled `/claude-api` skill, so it's unavailable when that skill is off (code.claude.com/docs/en/memory#audit-your-instruction-files, retrieved 2026-10-28). Recommend it in Phase 4 for skills with model-era findings (emphasis, choreography, history narratives, trigger enumeration). Advisory.
+**`/doctor prompt-audit`** `[official]` (added 2026-10-28, v2.1.283): "To have Claude check your instruction files for outdated or conflicting content, run `/doctor prompt-audit` … By default, the audit covers your CLAUDE.md, CLAUDE.local.md, and AGENTS.md files, plus the rules, skills, commands, subagents, and output styles under `.claude/` and `~/.claude/`" — one path can be passed (`/doctor prompt-audit .claude/skills/deploy`); it runs through the bundled `/claude-api` skill, so it's unavailable when that skill is off (code.claude.com/docs/en/memory#audit-your-instruction-files, retrieved 2026-10-28). Recommend it when proposing fixes for skills with model-era findings (emphasis, choreography, history narratives, trigger enumeration). Advisory.
 
 **Skill hook limits and timing** `[official]` (added 2026-10-28): per source (project, personal folder, each plugin) skills "can register at most 1,024 hooks. Those hooks' matchers can total at most 16,384 characters" (v2.1.304; docs). Since v2.1.299 `UserPromptSubmit` hooks run before a skill expands (a blocking hook also stops its `!` commands), and a skill's own frontmatter `UserPromptSubmit` hook "first run[s] on the prompt after the one that invokes the skill" (changelog) — a skill whose own `UserPromptSubmit` hook is meant to process the invoking prompt never does (Minor). Argument names: only "the first 64 names, each up to 64 characters, are now filled in" (v2.1.301).
 
@@ -201,21 +201,8 @@ Per section: **High** = changes decisions, **Medium** = clarifies ambiguity, **L
 
 **Eval artifacts (`evals/evals.json`)** `[official]` (added 2026-06-26, extended 2026-09-16): presence of `evals/`, `evals/evals.json`, `grading.json`, or `benchmark.json` in the skill directory is a positive signal — produced by the official `skill-creator` plugin (`anthropics/claude-plugins-official`) and indicates evaluation-driven authoring. Advisory bonus only; absence is not penalized (most skills are not yet eval-instrumented). The official format reference is now https://agentskills.io/skill-creation/evaluating-skills (retrieved 2026-09-16): `evals/evals.json` holds `skill_name` and an `evals` array of `{id, prompt, expected_output, files, assertions}`; "Start with 2-3 test cases" and "Cover edge cases. Include at least one prompt that tests a boundary condition". For skills shipped in a plugin, `claude plugin eval` (v2.1.269) gives CI-gateable with/without scoring; its format and skill-creator's "aren't interchangeable" — don't flag a plugin that has one but not the other. Docs also state triggering and output quality must be measured **separately** ("Seeing a skill trigger tells you Claude found it, not that it did what you intended") — an eval set that only checks activation is incomplete (advisory).
 
-**Whole-task wording and rule placement** `[official]` (added 2026-11-19): the skills page's "Claude stops following a skill" section says guidance applied with judgment should be worded "so it applies to the whole task, for example "Run the tests after every edit" rather than "Run the tests"", because Claude Code "doesn't re-read the file on later turns"; a rule that "must hold every time" belongs in a hook (the skill's own `hooks` frontmatter works) (https://code.claude.com/docs/en/skills#claude-stops-following-a-skill, retrieved 2026-11-19). Advisory in Phase 4: suggest the rewording for one-shot phrasings of ongoing rules, and suggest a hook only for rules the skill marks as non-negotiable. No band change.
+**Whole-task wording and rule placement** `[official]` (added 2026-11-19): the skills page's "Claude stops following a skill" section says guidance applied with judgment should be worded "so it applies to the whole task, for example "Run the tests after every edit" rather than "Run the tests"", because Claude Code "doesn't re-read the file on later turns"; a rule that "must hold every time" belongs in a hook (the skill's own `hooks` frontmatter works) (https://code.claude.com/docs/en/skills#claude-stops-following-a-skill, retrieved 2026-11-19). Advisory when proposing fixes: suggest the rewording for one-shot phrasings of ongoing rules, and suggest a hook only for rules the skill marks as non-negotiable. No band change.
 
 **Load failures** `[official]` (added 2026-11-19): suggest `/status` (v2.1.327+ lists broken skill files) before deeper load-failure diagnosis; loading-scope changes for nested `.claude/skills` and `paths` skills are in skill-official-best-practices.md. Advisory.
 
 **Reasoned instructions over ALWAYS/NEVER — now official-backed** `[official]` (upgraded 2026-09-16 from `[community:mid]`): agentskills.io evaluating-skills guidance: "Reasoning-based instructions ('Do X because Y tends to cause Z') work better than rigid directives ('ALWAYS do X, NEVER do Y'). Models follow instructions more reliably when they understand the purpose." and "If pass rates plateau despite adding more rules, the skill may be over-constrained — try removing instructions". Feeds criteria C (degrees of freedom) and G (hedging counter-note); no band change.
-
----
-
-## Grading Scale
-
-| Grade | Score | Meaning |
-|-------|-------|---------|
-| S | 95-100 | Exemplary |
-| A | 85-94 | Excellent |
-| B | 70-84 | Good |
-| C | 50-69 | Needs improvement |
-| D | 30-49 | Insufficient |
-| F | 0-29 | Not functioning |

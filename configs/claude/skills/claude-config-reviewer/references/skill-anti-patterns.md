@@ -1,6 +1,6 @@
 # SKILL.md Anti-Pattern Catalog
 
-> Referenced during Phase 2, criterion G (Anti-patterns) for SKILL.md reviews.
+> Read by `agents/assessor.md`, criterion G (Anti-patterns).
 > Each pattern has a severity: Critical / Major / Minor.
 
 last_updated: 2026-11-19

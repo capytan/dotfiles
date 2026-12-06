@@ -1,6 +1,6 @@
 # Agent Quality Criteria
 
-> Referenced during Phase 2 (Quality Assessment) for agent file reviews.
+> Read by `agents/assessor.md`.
 > Derived from agent-reviewer check items A–G.
 >
 > **Source tags:**
@@ -11,7 +11,7 @@
 > - `[custom]` = Derived from this repo's own practice
 > - `[custom:derived-from-agent-reviewer]` = Derived from agent-reviewer.md check items
 >
-> **Note:** Phase 0 research (2026-04-17) cross-checked against code.claude.com/docs/en/sub-agents.
+> **Note:** A refresh (2026-04-17) cross-checked against code.claude.com/docs/en/sub-agents.
 
 last_updated: 2026-11-19
 
@@ -19,7 +19,7 @@ last_updated: 2026-11-19
 
 ## Contents
 
-Criteria & Scoring (100 points total):
+Criteria:
 - A. Frontmatter Correctness (15)
 - B. Description & Triggering Quality (20)
 - C. System Prompt Quality (25)
@@ -28,9 +28,7 @@ Criteria & Scoring (100 points total):
 - F. Behavioral Impact (10)
 - G. Cross-Reference Consistency (10)
 
-Plus: Grading Scale
-
-## Criteria & Scoring (100 points total)
+## Criteria
 
 ### A. Frontmatter Correctness (15 points)
 
@@ -276,16 +274,3 @@ Verify the agent file is consistent with its environment.
 **7 pts**: Minor mismatches (name casing, advisory notes)
 **4 pts**: Broken references or tool mismatches
 **0 pts**: Fundamental contradictions (description says X, prompt does Y)
-
----
-
-## Grading Scale
-
-| Grade | Score | Meaning |
-|-------|-------|---------|
-| S | 95-100 | Exemplary |
-| A | 85-94 | Excellent |
-| B | 70-84 | Good |
-| C | 50-69 | Needs improvement |
-| D | 30-49 | Insufficient |
-| F | 0-29 | Not functioning |

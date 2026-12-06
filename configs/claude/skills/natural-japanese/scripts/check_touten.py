@@ -23,9 +23,13 @@ CONJ = ("また、", "さらに、", "そのため、", "つまり、", "実は�
         "なお、", "まず、", "次に、", "そして、", "これ、", "ただし、")
 
 
+def _blank(m):
+    return "\n" * m.group(0).count("\n")  # 行番号がずれないよう改行は残す
+
+
 def strip_markup(text):
-    text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)  # frontmatter
-    text = re.sub(r"```.*?```", "", text, flags=re.S)          # コードブロック
+    text = re.sub(r"\A---\n.*?\n---\n", _blank, text, flags=re.S)  # frontmatter
+    text = re.sub(r"```.*?```", _blank, text, flags=re.S)          # コードブロック
     text = re.sub(r"`[^`]*`", "X", text)                        # インラインコード
     return text
 

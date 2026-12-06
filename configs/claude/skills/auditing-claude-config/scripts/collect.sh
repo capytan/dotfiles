@@ -1,12 +1,31 @@
 #!/usr/bin/env bash
 # Collect Claude Code six-layer configuration data for the auditing-claude-config skill.
-# Output is structured plain text with === SECTION === banners; the skill
-# parses these sections in Step 2.
+# Subagents read the dump by path instead of getting it pasted, so redaction has to happen here.
+# Per-run files keep concurrent audits apart; day-old dumps are removed so they don't pile up.
 
 set +e  # Best-effort collection — keep going if individual probes fail.
 
 P="$(pwd)"
 SETTINGS="$P/.claude/settings.local.json"
+# Claude Code names the project directory by replacing every non-alphanumeric character of the cwd with "-"
+PROJECT_DIR="$HOME/.claude/projects/$(printf '%s' "$P" | sed 's|[^A-Za-z0-9]|-|g')"
+TMP_BASE="${TMPDIR:-/tmp}"
+umask 077
+find "${TMP_BASE%/}" -maxdepth 1 -name 'claude-config-audit.*' -user "$(id -u)" -mtime +0 -exec rm -f {} + 2>/dev/null
+OUT=$(mktemp "${TMP_BASE%/}/claude-config-audit.XXXXXX") || exit 1
+
+redact() {
+  perl -pe '
+    s/((?:\x22|\x27)?[\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|authorization|credential|private[_-]?key)[\w.-]*(?:\x22|\x27)?\s*(?:=|:\s|(?<=[\x22\x27]):)\s*)(\x22[^\x22]*\x22|\x27[^\x27]*\x27|(?:bearer\s+)?[\w.\/+=-]{6,})/${1}"[REDACTED]"/gi;
+    s/(bearer\s+)[\w.~+\/-]{16,}/${1}[REDACTED]/gi;
+    s/(?:sk-[\w-]{16,}|AIza[\w-]{35}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abeposr][-.][A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16})/[REDACTED]/g;
+    s/((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis):\/\/[^\s:\/]+:)[^\s@]+@/${1}[REDACTED]@/gi;
+    # PEM keys span lines; with no END marker the rest of the dump is dropped
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/ .. /-----END [A-Z ]*PRIVATE KEY-----/) { $_ = /-----BEGIN / ? "[REDACTED PRIVATE KEY]\n" : "" }
+  '
+}
+
+collect() {
 
 echo "=== TIER METRICS ==="
 echo "project_files: $(git -C "$P" ls-files 2>/dev/null | wc -l || find "$P" -type f -not -path "*/.git/*" -not -path "*/node_modules/*" -not -path "*/dist/*" -not -path "*/build/*" | wc -l)"
@@ -25,13 +44,13 @@ echo "global_claude_words: $(wc -w < ~/.claude/CLAUDE.md 2>/dev/null | tr -d ' '
 echo "local_claude_words: $(wc -w < "$P/CLAUDE.md" 2>/dev/null | tr -d ' ' || echo 0)"
 echo "rules_words: $(find "$P/.claude/rules" -name "*.md" 2>/dev/null | while IFS= read -r f; do cat "$f"; done | wc -w | tr -d ' ')"
 echo "skill_desc_words: $({ [ -d "$P/.claude/skills" ] && grep -r "^description:" "$P/.claude/skills" 2>/dev/null; grep -r "^description:" ~/.claude/skills 2>/dev/null; } | wc -w | tr -d ' ')"
-SETTINGS_PATH="$SETTINGS" python3 - <<'PY' 2>/dev/null || echo "(unavailable)"
+SETTINGS_PATH="$SETTINGS" python3 - <<'PY' 2>/dev/null || echo "(unavailable: python3 not on PATH; hooks, MCP, and allowedTools not collected)"
 import json, os, sys
 settings_path = os.environ.get("SETTINGS_PATH", "")
 try:
     d = json.load(open(settings_path))
 except Exception:
-    msg = '(unavailable: settings.local.json missing or malformed)'
+    msg = '(unavailable: settings.local.json missing or malformed; normal when only global settings are used)'
     print('=== hooks ==='); print(msg)
     print('=== MCP ==='); print(msg)
     print('=== MCP FILESYSTEM ==='); print(msg)
@@ -47,7 +66,7 @@ names = list(s.keys()) if isinstance(s, dict) else list(s)
 n = len(names)
 print(f'servers({n}):', ', '.join(names))
 est = n * 25 * 200
-print(f'est_tokens: ~{est} ({round(est/2000)}% of 200K)')
+print(f'est_tokens: ~{est} ({round(est/2000)}% of 200K; assumes 25 tools/server x 200 tokens, directional only)')
 
 print('=== MCP FILESYSTEM ===')
 if isinstance(s, list):
@@ -89,21 +108,21 @@ else
   echo "settings.local.json: NOT gitignored -- risk of committing tokens/credentials"
 fi
 echo "=== HANDOFF.md ===" ; cat "$P/HANDOFF.md" 2>/dev/null || echo "(none)"
-echo "=== MEMORY.md ===" ; cat "$HOME/.claude/projects/-$(pwd | sed 's|[/_]|-|g; s|^-||')/memory/MEMORY.md" 2>/dev/null | head -50 || echo "(none)"
+echo "=== MEMORY.md ===" ; head -50 "$PROJECT_DIR/memory/MEMORY.md" 2>/dev/null || echo "(none)"
 
 echo "=== CONVERSATION FILES ==="
-PROJECT_PATH=$(pwd | sed 's|[/_]|-|g; s|^-||')
-CONVO_DIR=~/.claude/projects/-${PROJECT_PATH}
+CONVO_DIR=$PROJECT_DIR
 ls -lhS "$CONVO_DIR"/*.jsonl 2>/dev/null | head -10
 
 echo "=== CONVERSATION EXTRACT (up to 3 most recent, confidence improves with more files) ==="
 # Skip the active session, it may still be incomplete.
 _PREV_FILES=$(ls -t "$CONVO_DIR"/*.jsonl 2>/dev/null | tail -n +2 | head -3)
 if [ -n "$_PREV_FILES" ]; then
+  echo "sampled_files: $(echo "$_PREV_FILES" | wc -l | tr -d ' ') (fewer than 3 means low confidence)"
   echo "$_PREV_FILES" | while IFS= read -r F; do
     [ -f "$F" ] || continue
     echo "--- file: $F ---"
-    head -c 2M "$F" | jq -r '
+    head -c 2097152 "$F" | jq -r '
       if .type == "user" then "USER: " + ((.message.content // "") | if type == "array" then map(select(.type == "text") | .text) | join(" ") else . end)
       elif .type == "assistant" then
         "ASSISTANT: " + ((.message.content // []) | map(select(.type == "text") | .text) | join("\n"))
@@ -117,7 +136,7 @@ fi
 
 echo "=== MCP ACCESS DENIALS ==="
 ls -t "$CONVO_DIR"/*.jsonl 2>/dev/null | head -5 | while IFS= read -r F; do
-  head -c 1M "$F" | grep -Em 2 'Access denied - path outside allowed directories|tool-results/.+ not in ' 2>/dev/null
+  head -c 1048576 "$F" | grep -Em 2 'Access denied - path outside allowed directories|tool-results/.+ not in ' 2>/dev/null
 done | head -20
 
 # --- Skill scan ---
@@ -175,3 +194,8 @@ echo "=== SKILL FULL CONTENT (sample: up to 5 skills, 80 lines each) ==="
   echo "--- FULL: $f ---"
   head -80 "$f"
 done
+}
+
+collect | redact >> "$OUT"
+echo "output: $OUT"
+awk '/^=== TIER METRICS ===$/ { p = 1; print; next } /^=== / && p { exit } p' "$OUT"

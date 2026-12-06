@@ -639,3 +639,13 @@ python3 -I ~/.claude/skills/natural-japanese/scripts/check_touten.py <file>
 - 文化審議会『公用文作成の考え方』(2022) https://www.bunka.go.jp/seisaku/bunkashingikai/kokugo/hokoku/pdf/93651301_01.pdf
 - Zaitsu & Jin (2023), PLOS ONE https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0288453
 - p1ass/textlint-rule-preset-ai-words-ja の `no-short-topic-comma`（短い主題の閾値 5 字） https://github.com/p1ass/textlint-rule-preset-ai-words-ja
+
+---
+
+## クレジット
+
+- [textlint-rule-preset-ai-writing](https://github.com/textlint-rule/textlint-rule-preset-ai-writing): Markdown 構造のパターン（G）
+- [gonta223/humanizer-ja](https://github.com/gonta223/humanizer-ja): 定型評価語、声を入れる考え方、セルフ監査（WikiProject AI Cleanup ベース）
+- [blader/humanizer](https://github.com/blader/humanizer): 英語版の原型。否定対比を残してよい条件の考え方（MIT）
+- [iKora128/stop-ai-slop-jp](https://github.com/iKora128/stop-ai-slop-jp): J の擬人化・命題型見出し・劇的な断片化、E の横文字メタファー、偏愛語、否定の列挙（MIT）。伝聞の混ぜ込み、中間温度、毒や自虐の推奨は業務文書と合わないので取り込んでいない
+- [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing): Negative parallelisms

@@ -1,7 +1,7 @@
 # Reference Changelog
 
-> Referenced only during Phase 0 (Research), when recording what changed in each reference file.
-> Not read by the Phase 2 assessors, Phase 3, or Phase 4. Keep changelogs here, not inside the reference files, so those stay small.
+> Referenced only by `refresh.md`, when recording what changed in each reference file.
+> Not read during a review. Keep changelogs here, not inside the reference files, so those stay small.
 > One section per reference file, oldest entry first; append new entries at the end of the matching section.
 
 last_updated: 2026-11-19

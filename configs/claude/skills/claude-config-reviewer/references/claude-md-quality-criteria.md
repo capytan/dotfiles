@@ -2,8 +2,8 @@
 
 last_updated: 2026-11-19
 
-> Referenced during Phase 2 (Quality Assessment).
-> Updated based on Phase 0 research findings.
+> Read by `agents/assessor.md`.
+> Updated by `refresh.md`.
 >
 > **Source tags:**
 > - `[official]` = Anthropic official documentation
@@ -16,7 +16,7 @@ last_updated: 2026-11-19
 
 ## Contents
 
-Criteria & Scoring (100 points total):
+Criteria:
 - A. Token Efficiency (20)
 - B. Commands & Workflows (15)
 - C. Non-Derivable Structure (10)
@@ -25,9 +25,7 @@ Criteria & Scoring (100 points total):
 - F. Anti-patterns (10)
 - G. Behavioral Impact (10)
 
-Plus: Grading Scale
-
-## Criteria & Scoring (100 points total)
+## Criteria
 
 ### A. Token Efficiency (20 points)
 
@@ -192,16 +190,3 @@ Deduct when Low/None exceeds 30% of total sections.
 **7 pts**: Low/None ≤ 20%
 **4 pts**: Low/None 30–50%
 **0 pts**: Low/None > 50%
-
----
-
-## Grading Scale
-
-| Grade | Score | Meaning |
-|-------|-------|---------|
-| S | 95-100 | Exemplary |
-| A | 85-94 | Excellent |
-| B | 70-84 | Good |
-| C | 50-69 | Needs improvement |
-| D | 30-49 | Insufficient |
-| F | 0-29 | Not functioning |

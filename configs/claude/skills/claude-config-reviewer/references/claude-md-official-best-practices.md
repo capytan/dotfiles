@@ -1,6 +1,6 @@
 # Official Best Practices for CLAUDE.md
 
-> This file is auto-updated in Phase 0 (Research).
+> Updated only when the user asks for a refresh (`refresh.md`).
 > Manual edits are fine but may be overwritten on next research run.
 > Items tagged `[custom]` are protected from overwrite.
 
