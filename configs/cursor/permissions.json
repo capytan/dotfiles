@@ -1,0 +1,19 @@
+{
+  "terminalAllowlist": [
+    "git status",
+    "git diff",
+    "git log",
+    "git show",
+    "git blame",
+    "git ls-files",
+    "git rev-parse",
+    "gh pr view",
+    "gh pr diff",
+    "gh pr checks",
+    "gh pr list",
+    "gh issue view",
+    "gh issue list",
+    "gh run view",
+    "gh run list"
+  ]
+}
