@@ -21,6 +21,10 @@ on:
       - "configs/cursor/extensions.txt"
       - "configs/vscode/check-extensions-allowed.py"
       - ".github/workflows/editor-settings.yml"
+  # 拡張の発行元や依存は upstream で変わるので、PR が無い週も検査する。
+  # 毎時 0 分は混んで遅延・欠落しやすいのでずらしている
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 # repo の既定は write。checkout して比べるだけなので絞る
