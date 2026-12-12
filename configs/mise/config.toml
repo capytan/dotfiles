@@ -13,6 +13,7 @@ gitleaks = "8.30.1"
 gcloud = "594.0.0"
 azure-cli = { version = "2.94.0", dependency_prereleases = "allow", with = ["pip"], minimum_release_age = "7d" }
 bun = "1.4.5"
+"aqua:auth0/auth0-cli" = "1.40.0"
 
 [settings]
 idiomatic_version_file_enable_tools = ["ruby"]
