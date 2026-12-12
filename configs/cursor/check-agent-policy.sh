@@ -17,10 +17,12 @@ check "$permissions" . "not valid JSON"
 check "$sandbox" '.networkPolicy.default == "deny" and .readBoundary == "workspace"' \
   "networkPolicy.default must be deny and readBoundary workspace"
 # ワイルドカードや CIDR は 1 行でホストを束ねて許すので、ホスト名を 1 つずつ書かせる
-check "$sandbox" 'all(.networkPolicy.allow[]; test("^[a-z0-9-]+(\\.[a-z0-9-]+)+$"))' \
+check "$sandbox" 'all(.networkPolicy.allow[]; test("^([a-z0-9-]+\\.)+[a-z][a-z0-9-]*$"))' \
   "networkPolicy.allow entries must be exact hostnames"
 # キーを置くと UI の allowlist を置き換えるので、mcpAllowlist と autoRun は意図して足すまで置かない
 check "$permissions" 'keys == ["terminalAllowlist"]' "only terminalAllowlist is expected"
-# 照合は prefix 一致なので、"git" だけの行は git push まで通す。subcommand まで書かせる
-check "$permissions" 'all(.terminalAllowlist[]; test("^\\S+( \\S+)+$"))' "every terminalAllowlist entry needs a subcommand"
+# 照合は prefix 一致なので、"git" や "git -c" の行は git push まで通す。
+# 2 語目からは英字で始まる subcommand だけにし、option と shell の記号を落とす
+check "$permissions" 'all(.terminalAllowlist[]; test("^[A-Za-z0-9._-]+( [a-z][a-z0-9-]*)+$"))' \
+  "terminalAllowlist entries must be a command followed by subcommands only"
 exit "$fail"
