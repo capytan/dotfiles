@@ -3,6 +3,16 @@
   "readBoundary": "workspace",
   "networkPolicy": {
     "default": "deny",
-    "allow": []
+    "allow": [
+      "registry.npmjs.org",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "rubygems.org",
+      "index.rubygems.org",
+      "proxy.golang.org",
+      "sum.golang.org",
+      "index.crates.io",
+      "static.crates.io"
+    ]
   }
 }
