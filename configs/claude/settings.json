@@ -343,6 +343,9 @@
   "model": "opus",
   "enableAllProjectMcpServers": false,
   "enabledMcpjsonServers": [],
+  "skillOverrides": {
+    "doubt-driven-development": "user-invocable-only"
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -614,8 +617,5 @@
   "skipWorkflowUsageWarning": true,
   "showTurnDuration": true,
   "teammateMode": "auto",
-  "skipAutoPermissionPrompt": true,
-  "skillOverrides": {
-    "doubt-driven-development": "user-invocable-only"
-  }
+  "skipAutoPermissionPrompt": true
 }
