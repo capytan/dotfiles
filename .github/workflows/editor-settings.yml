@@ -53,6 +53,7 @@ jobs:
         run: bash configs/vscode/check-settings-sync.sh
 
       - name: Check Cursor sandbox.json / permissions.json
+        if: ${{ !cancelled() }}
         run: bash configs/cursor/check-agent-policy.sh
 
   allowed:
