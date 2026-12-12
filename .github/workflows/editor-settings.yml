@@ -10,6 +10,9 @@ on:
       - "configs/vscode/extensions.txt"
       - "configs/cursor/extensions.txt"
       - "configs/vscode/check-extensions-allowed.py"
+      - "configs/cursor/sandbox.json"
+      - "configs/cursor/permissions.json"
+      - "configs/cursor/check-agent-policy.sh"
       - ".github/workflows/editor-settings.yml"
   push:
     branches: [main]
@@ -20,6 +23,9 @@ on:
       - "configs/vscode/extensions.txt"
       - "configs/cursor/extensions.txt"
       - "configs/vscode/check-extensions-allowed.py"
+      - "configs/cursor/sandbox.json"
+      - "configs/cursor/permissions.json"
+      - "configs/cursor/check-agent-policy.sh"
       - ".github/workflows/editor-settings.yml"
   # 拡張の発行元や依存は upstream で変わるので、PR が無い週も検査する。
   # 毎時 0 分は混んで遅延・欠落しやすいのでずらしている
@@ -45,6 +51,10 @@ jobs:
 
       - name: Compare settings.json except extensions.autoUpdate
         run: bash configs/vscode/check-settings-sync.sh
+
+      - name: Check Cursor sandbox.json / permissions.json
+        if: ${{ !cancelled() }}
+        run: bash configs/cursor/check-agent-policy.sh
 
   allowed:
     if: >-

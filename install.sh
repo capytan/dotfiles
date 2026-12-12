@@ -185,20 +185,22 @@ if [[ "$PLATFORM" == "macos" ]]; then
   link_file "$DOTFILES_DIR/configs/vscode/settings.json" \
     "$HOME/Library/Application Support/Code/User/settings.json"
 
-  # Cursor Agent sandbox: copy, not symlink. A symlink would let sandboxed
-  # commands in a dotfiles workspace rewrite the live policy, which Cursor
-  # write-protects only under ~/.cursor
-  CURSOR_SANDBOX_SRC="$DOTFILES_DIR/configs/cursor/sandbox.json"
-  CURSOR_SANDBOX="$HOME/.cursor/sandbox.json"
-  if [[ -L "$CURSOR_SANDBOX" ]]; then
-    warn "$CURSOR_SANDBOX is a symlink; replace it with a copy of $CURSOR_SANDBOX_SRC"
-  elif [[ ! -e "$CURSOR_SANDBOX" ]]; then
-    mkdir -p "$(dirname "$CURSOR_SANDBOX")"
-    cp "$CURSOR_SANDBOX_SRC" "$CURSOR_SANDBOX"
-    ok "Copied Cursor sandbox policy: $CURSOR_SANDBOX"
-  elif ! cmp -s "$CURSOR_SANDBOX_SRC" "$CURSOR_SANDBOX"; then
-    warn "$CURSOR_SANDBOX differs from $CURSOR_SANDBOX_SRC (left unchanged; diff and copy by hand)"
-  fi
+  # Cursor Agent sandbox and permissions: copy, not symlink. A symlink would let
+  # sandboxed commands in a dotfiles workspace rewrite the live policy, which
+  # Cursor write-protects only under ~/.cursor
+  for cursor_policy in sandbox.json permissions.json; do
+    CURSOR_POLICY_SRC="$DOTFILES_DIR/configs/cursor/$cursor_policy"
+    CURSOR_POLICY="$HOME/.cursor/$cursor_policy"
+    if [[ -L "$HOME/.cursor" || -L "$CURSOR_POLICY" ]]; then
+      warn "$CURSOR_POLICY or ~/.cursor is a symlink; replace it with a real copy of $CURSOR_POLICY_SRC"
+    elif [[ ! -e "$CURSOR_POLICY" ]]; then
+      mkdir -p "$(dirname "$CURSOR_POLICY")"
+      cp "$CURSOR_POLICY_SRC" "$CURSOR_POLICY"
+      ok "Copied Cursor agent policy: $CURSOR_POLICY"
+    elif ! cmp -s "$CURSOR_POLICY_SRC" "$CURSOR_POLICY"; then
+      warn "$CURSOR_POLICY differs from $CURSOR_POLICY_SRC (left unchanged; diff and copy by hand)"
+    fi
+  done
 
   # Homebrew packages: platform/macos/Brewfile is for reference only
   # Run manually if needed: brew bundle --file=platform/macos/Brewfile
