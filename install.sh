@@ -191,8 +191,8 @@ if [[ "$PLATFORM" == "macos" ]]; then
   for cursor_policy in sandbox.json permissions.json; do
     CURSOR_POLICY_SRC="$DOTFILES_DIR/configs/cursor/$cursor_policy"
     CURSOR_POLICY="$HOME/.cursor/$cursor_policy"
-    if [[ -L "$CURSOR_POLICY" ]]; then
-      warn "$CURSOR_POLICY is a symlink; replace it with a copy of $CURSOR_POLICY_SRC"
+    if [[ -L "$HOME/.cursor" || -L "$CURSOR_POLICY" ]]; then
+      warn "$CURSOR_POLICY or ~/.cursor is a symlink; replace it with a real copy of $CURSOR_POLICY_SRC"
     elif [[ ! -e "$CURSOR_POLICY" ]]; then
       mkdir -p "$(dirname "$CURSOR_POLICY")"
       cp "$CURSOR_POLICY_SRC" "$CURSOR_POLICY"
