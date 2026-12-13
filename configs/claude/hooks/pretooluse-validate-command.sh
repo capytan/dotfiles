@@ -202,8 +202,26 @@ ask() {
 
 # 1. git push --force / -f / +refspec をブロック
 # +refspec は space・行頭・シェルクォート (' や ") の後に来る形を許容する
-if echo "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\bpush\b[^|;&`]*(--force([-a-zA-Z]*)?\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|(^|[[:space:]'"'"'"])\+[[:alnum:]_/@.^~:-])'; then
-  deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec) は upstream に影響します。--force は履歴を破壊、--force-with-lease は他人の作業がなくても書き換えます。通常の git push で解決するか、ユーザーに明示的な確認を求めてください。"
+# - SHA つきの lease だけを ask にするのは、リモートの先頭がその SHA のときだけ書き換わるため。
+#   SHA の無い形は remote-tracking ref と比べるので、fetch の後だと他人の push を黙って消す
+# - 引用符で囲んだ lease の語は落とさない。迷う形は deny に倒す
+# - ask は後ろの deny の rules を評価してから出す。ここで exit すると `&& rm -rf` が ask に化ける
+_FORCE_PUSH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(--force([-a-zA-Z]*)?\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|(^|[[:space:]'"'"'"])\+[[:alnum:]_/@.^~:-])'
+_SHA_LEASE_RE='(^|[[:space:]])--force-with-lease=[^[:space:]:|;&`'"'"'"]+:[0-9a-fA-F]{7,64}([[:space:]]|$)'
+_DEFAULT_BRANCHES='main|master|develop'
+_LEASE_DEFAULT_BRANCH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(^|[[:space:]:/='"'"'"])('"$_DEFAULT_BRANCHES"')([[:space:]:'"'"'"]|$)'
+_lease_push=0
+if echo "$COMMAND" | grep -qE "$_FORCE_PUSH_RE"; then
+  _rest=$COMMAND
+  while [[ "$_rest" =~ $_SHA_LEASE_RE ]]; do
+    _lease_push=1
+    _rest=${_rest/"${BASH_REMATCH[0]}"/ }
+  done
+  _rest=${_rest//--force-if-includes/}
+  if [ "$_lease_push" = 0 ] || echo "$_rest" | grep -qE "$_FORCE_PUSH_RE" ||
+    echo "$COMMAND" | grep -qE "$_LEASE_DEFAULT_BRANCH_RE"; then
+    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ --force-with-lease=<ブランチ>:<リモートの今の SHA> の形で push すれば確認に回ります。"
+  fi
 fi
 
 # 2. git reset --hard をブロック
@@ -334,7 +352,7 @@ fi
 # - 送り先のブランチを決められない形は確認に倒す (fail-closed)。hook はコマンドの実行前の状態しか読めないので、
 #   前の segment の cd や checkout は反映できない。知らない global option も同じ扱い
 # - repo でないか、detached HEAD で push の設定も無いなら確認しない。宛先を書かない push はそこで失敗する
-_DEFAULT_BRANCH_RE='^refs/heads/(main|master|develop)$'
+_DEFAULT_BRANCH_RE="^refs/heads/($_DEFAULT_BRANCHES)\$"
 _PUSH_CONFIG_RE='^push\.default (matching|upstream|tracking)|^remote\.'
 
 # stdout: 確認が要るときの理由 (all / unknown / ブランチ名)。要らなければ何も出さない
@@ -454,5 +472,9 @@ case "$COMMAND" in
     esac
     ;;
 esac
+
+if [ "$_lease_push" = 1 ]; then
+  ask "git push --force-with-lease=<ブランチ>:<SHA> は、rebase した自分だけの PR を作り直すときに使う形です。リモートの先頭が <SHA> のときだけ書き換わります。そのブランチに他の人の commit が無く、<SHA> がリモートの今の先頭か確認の上で承認してください。"
+fi
 
 exit 0

@@ -67,6 +67,21 @@ check deny 'git push origin +main:main'
 check deny "$(printf 'git push \\\n--force')"
 check allow 'git push origin main'
 check allow 'git push --set-upstream origin feat/foo'
+check ask 'git push --force-with-lease=feat/foo:0123abc origin feat/foo'
+check ask 'git push --force-with-lease=feat/foo:0123456789abcdef0123456789abcdef01234567 --force-if-includes origin HEAD:feat/foo'
+check deny 'git push --force-with-lease=feat/foo origin feat/foo'
+check deny 'git push --force-with-lease origin feat/foo'
+check deny 'git push --force-with-lease=main:0123abc origin main'
+check deny 'git push --force-with-lease=feat/foo:0123abc origin HEAD:main'
+check deny 'git push --force-with-lease=refs/heads/master:0123abc origin master'
+check deny 'git push --force --force-with-lease=feat/foo:0123abc origin feat/foo'
+check deny 'git push -f --force-with-lease=feat/foo:0123abc origin feat/foo'
+check deny 'git push --force-with-lease=feat/foo:0123abc origin +feat/foo'
+check deny 'git push --force-if-includes origin feat/foo'
+check deny "git push '--force-with-lease=feat/foo:0123abc' origin feat/foo"
+# ask を先に出すと、後ろの segment の deny が確認に化ける
+check deny 'git push --force-with-lease=feat/foo:0123abc origin feat/foo && git push -f origin bar'
+check deny 'git push --force-with-lease=feat/foo:0123abc origin feat/foo && rm -rf /tmp/x'
 
 # --- rule 2: git reset --hard ---
 check deny 'git reset --hard HEAD~1'
