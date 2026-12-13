@@ -219,12 +219,16 @@ _DEFAULT_BRANCHES='main|master|develop'
 _DEFAULT_BRANCH_NAME_RE="^($_DEFAULT_BRANCHES)\$"
 _LEASE_TOKEN_RE='^--force-with-lease=([[:alnum:]._/-]+):([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'
 _REMOTE_NAME_RE='^[[:alnum:]._/-]+$'
-_REFSPEC_RE='^[[:alnum:]._/-]+:([[:alnum:]._/-]+)$'
+# 宛先の短い名前 (`v1`) は remote にある同じ名前のタグに解決されうるので、refs/heads/ で書いた宛先に限る
+_REFSPEC_RE='^[[:alnum:]._/-]+:(refs/heads/[[:alnum:]._/-]+)$'
 
 # stdout: ブランチ名。ブランチ以外を指しうる名前なら 1 を返す
 _lease_branch_name() {
-  local b=${1#refs/heads/}
-  b=${b#heads/}
+  local b=$1
+  case "$b" in
+    refs/heads/*) b=${b#refs/heads/} ;;
+    heads/*) b=${b#heads/} ;;
+  esac
   case "$b" in refs/* | heads/* | tags/* | remotes/*) return 1 ;; esac
   printf '%s' "$b"
 }
@@ -269,7 +273,7 @@ _plain_lease_branch() {
 _lease_branch=""
 if echo "$COMMAND" | grep -qE "$_FORCE_PUSH_RE"; then
   _lease_branch=$(_plain_lease_branch) ||
-    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ、引用符・変数・リダイレクト・ほかのコマンドを付けずに git push --force-with-lease=<ブランチ>:<リモートの今の完全な SHA> origin <ブランチ>:<ブランチ> の形で push すれば確認に回ります。"
+    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ、引用符・変数・リダイレクト・ほかのコマンドを付けずに git push --force-with-lease=<ブランチ>:<リモートの今の完全な SHA> origin <ブランチ>:refs/heads/<ブランチ> の形で push すれば確認に回ります。"
 fi
 
 # 2. git reset --hard をブロック
