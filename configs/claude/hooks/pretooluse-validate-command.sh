@@ -204,24 +204,54 @@ ask() {
 # +refspec は space・行頭・シェルクォート (' や ") の後に来る形を許容する
 # - SHA つきの lease だけを ask にするのは、リモートの先頭がその SHA のときだけ書き換わるため。
 #   SHA の無い形は remote-tracking ref と比べるので、fetch の後だと他人の push を黙って消す
-# - 引用符で囲んだ lease の語は落とさない。迷う形は deny に倒す
+# - lease の ask は語の許可リストで判定する。引用符・`\`・`$`・global option (`-c remote.x.mirror=true`)・
+#   --mirror が混ざると、文字列からは書き換わる ref を決められない (`$B` や `ma\in` は main に展開される)
+# - SHA は完全長に限る。短い hex は同じ名前のローカルの ref があればそちらに解決される
 # - ask は後ろの deny の rules を評価してから出す。ここで exit すると `&& rm -rf` が ask に化ける
 _FORCE_PUSH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(--force([-a-zA-Z]*)?\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|(^|[[:space:]'"'"'"])\+[[:alnum:]_/@.^~:-])'
-_SHA_LEASE_RE='(^|[[:space:]])--force-with-lease=[^[:space:]:|;&`'"'"'"]+:[0-9a-fA-F]{7,64}([[:space:]]|$)'
 _DEFAULT_BRANCHES='main|master|develop'
-_LEASE_DEFAULT_BRANCH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(^|[[:space:]:/='"'"'"])('"$_DEFAULT_BRANCHES"')([[:space:]:'"'"'"]|$)'
-_lease_push=0
+_DEFAULT_REF_RE="^(refs/heads/)?($_DEFAULT_BRANCHES)\$"
+_LEASE_TOKEN_RE='^--force-with-lease=([[:alnum:]._/-]+):([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'
+_PUSH_ARG_RE='^([[:alnum:]._/-]+)(:([[:alnum:]._/-]+))?$'
+
+# stdout: lease で書き換える ref 名 (空白区切り)。素直な形でない push があれば 1 を返す
+_plain_lease_refs() {
+  local segs seg t ref dst refs="" i n
+  local -a toks
+  segs=${_COMMAND_LINES//[$_SEGMENT_SEP_CLASS()]/$'\n'}
+  while IFS= read -r seg; do
+    t=${seg//[\\\'\"]/}
+    [[ "$t" == *git*push* ]] || continue
+    read -r -a toks <<<"$seg"
+    n=${#toks[@]}
+    [ "$n" -ge 2 ] && [ "${toks[0]}" = git ] && [ "${toks[1]}" = push ] || return 1
+    i=2
+    while [ "$i" -lt "$n" ]; do
+      t=${toks[$i]}
+      i=$((i + 1))
+      if [[ "$t" =~ $_LEASE_TOKEN_RE ]]; then
+        ref=${BASH_REMATCH[1]}
+        [[ "$ref" =~ $_DEFAULT_REF_RE ]] && return 1
+        refs+=" $ref"
+        continue
+      fi
+      case "$t" in
+        --force-if-includes | -u | --set-upstream | -v | --verbose | -q | --quiet | --no-verify) continue ;;
+        -*) return 1 ;;
+      esac
+      [[ "$t" =~ $_PUSH_ARG_RE ]] || return 1
+      dst=${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}
+      [[ "$dst" =~ $_DEFAULT_REF_RE ]] && return 1
+    done
+  done <<<"$segs"
+  [ -n "$refs" ] || return 1
+  printf '%s' "${refs# }"
+}
+
+_lease_refs=""
 if echo "$COMMAND" | grep -qE "$_FORCE_PUSH_RE"; then
-  _rest=$COMMAND
-  while [[ "$_rest" =~ $_SHA_LEASE_RE ]]; do
-    _lease_push=1
-    _rest=${_rest/"${BASH_REMATCH[0]}"/ }
-  done
-  _rest=${_rest//--force-if-includes/}
-  if [ "$_lease_push" = 0 ] || echo "$_rest" | grep -qE "$_FORCE_PUSH_RE" ||
-    echo "$COMMAND" | grep -qE "$_LEASE_DEFAULT_BRANCH_RE"; then
-    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ --force-with-lease=<ブランチ>:<リモートの今の SHA> の形で push すれば確認に回ります。"
-  fi
+  _lease_refs=$(_plain_lease_refs) ||
+    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ、引用符や変数を使わずに git push --force-with-lease=<ブランチ>:<リモートの今の完全な SHA> origin <ブランチ> の形で push すれば確認に回ります。"
 fi
 
 # 2. git reset --hard をブロック
@@ -473,8 +503,8 @@ case "$COMMAND" in
     ;;
 esac
 
-if [ "$_lease_push" = 1 ]; then
-  ask "git push --force-with-lease=<ブランチ>:<SHA> は、rebase した自分だけの PR を作り直すときに使う形です。リモートの先頭が <SHA> のときだけ書き換わります。そのブランチに他の人の commit が無く、<SHA> がリモートの今の先頭か確認の上で承認してください。"
+if [ -n "$_lease_refs" ]; then
+  ask "git push --force-with-lease でリモートのブランチ ($_lease_refs) を書き換えます。rebase した自分だけの PR を作り直すときに使う形で、リモートの先頭が指定の SHA のときだけ書き換わります。そのブランチに他の人の commit が無く、SHA がリモートの今の先頭か確認の上で承認してください。"
 fi
 
 exit 0

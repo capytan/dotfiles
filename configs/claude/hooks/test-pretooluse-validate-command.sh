@@ -67,21 +67,36 @@ check deny 'git push origin +main:main'
 check deny "$(printf 'git push \\\n--force')"
 check allow 'git push origin main'
 check allow 'git push --set-upstream origin feat/foo'
-check ask 'git push --force-with-lease=feat/foo:0123abc origin feat/foo'
-check ask 'git push --force-with-lease=feat/foo:0123456789abcdef0123456789abcdef01234567 --force-if-includes origin HEAD:feat/foo'
+SHA=0123456789abcdef0123456789abcdef01234567
+check ask "git push --force-with-lease=feat/foo:$SHA origin feat/foo"
+check ask "git push --force-with-lease=feat/foo:$SHA --force-if-includes origin HEAD:feat/foo"
+check ask "git push --force-with-lease=feat/main:$SHA origin feat/main"
 check deny 'git push --force-with-lease=feat/foo origin feat/foo'
 check deny 'git push --force-with-lease origin feat/foo'
-check deny 'git push --force-with-lease=main:0123abc origin main'
-check deny 'git push --force-with-lease=feat/foo:0123abc origin HEAD:main'
-check deny 'git push --force-with-lease=refs/heads/master:0123abc origin master'
-check deny 'git push --force --force-with-lease=feat/foo:0123abc origin feat/foo'
-check deny 'git push -f --force-with-lease=feat/foo:0123abc origin feat/foo'
-check deny 'git push --force-with-lease=feat/foo:0123abc origin +feat/foo'
+# 短い hex は同じ名前のローカルの ref に解決されうる
+check deny 'git push --force-with-lease=feat/foo:0123abc origin feat/foo'
+check deny "git push --force-with-lease=main:$SHA origin main"
+check deny "git push --force-with-lease=feat/foo:$SHA origin HEAD:main"
+check deny "git push --force-with-lease=refs/heads/master:$SHA origin master"
+check deny "git push --force --force-with-lease=feat/foo:$SHA origin feat/foo"
+check deny "git push -f --force-with-lease=feat/foo:$SHA origin feat/foo"
+check deny "git push --force-with-lease=feat/foo:$SHA origin +feat/foo"
 check deny 'git push --force-if-includes origin feat/foo'
-check deny "git push '--force-with-lease=feat/foo:0123abc' origin feat/foo"
+check deny "git push '--force-with-lease=feat/foo:$SHA' origin feat/foo"
+# 変数や `\` は bash が main に展開する。文字列の見た目では既定ブランチと分からない
+check deny "B=main; git push origin --force-with-lease=\$B:$SHA \$B"
+check deny "git push origin --force-with-lease=\${B}:$SHA \${B}"
+check deny "git push origin --force-with-lease=ma\\in:$SHA ma\\in"
+# 引用符や `\` で書いた -f / +refspec は、git が引用符を外して受ける
+check deny "git push --force-with-lease=feat/foo:$SHA '-f' origin feat/foo"
+check deny "git push --force-with-lease=feat/foo:$SHA \\-f origin feat/foo"
+check deny "git push origin --force-with-lease=feat/foo:$SHA \\+feat/foo"
+# lease の対象でない ref もまとめて強制更新する
+check deny "git push --mirror --force-with-lease=feat/foo:$SHA origin"
+check deny "git -c remote.origin.mirror=true push --force-with-lease=feat/foo:$SHA origin"
 # ask を先に出すと、後ろの segment の deny が確認に化ける
-check deny 'git push --force-with-lease=feat/foo:0123abc origin feat/foo && git push -f origin bar'
-check deny 'git push --force-with-lease=feat/foo:0123abc origin feat/foo && rm -rf /tmp/x'
+check deny "git push --force-with-lease=feat/foo:$SHA origin feat/foo && git push -f origin bar"
+check deny "git push --force-with-lease=feat/foo:$SHA origin feat/foo && rm -rf /tmp/x"
 
 # --- rule 2: git reset --hard ---
 check deny 'git reset --hard HEAD~1'
