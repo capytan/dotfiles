@@ -54,11 +54,12 @@ uv・mise・Homebrew で入れたツールと gh の拡張と zeno.zsh を更新
 |---|---|
 | 見送り日数 | 公開時刻から今までの経過を時間単位で計算し、168 時間（7 日）未満の版は候補にしない。168 時間以上の版のうち最新を候補にする。日付の差で数えない（10-13 15:38Z 公開の版は 10-20 02:50Z の時点で 155 時間なので見送り） |
 | 修正版の例外 | 現行版に advisory があり、修正版が 168 時間未満なら、候補に残して表で目立たせ（印 `要判断`）、承認時に個別に決める |
+| 修正版の例外: homebrew/core の formula | 現行版に GitHub が review した advisory（GitHub Advisory Database の reviewed。`gh api 'advisories?type=reviewed&ecosystem=<eco>&affects=<name>'` か `cve_id=` で引き、`brew outdated --vulnerable` はきっかけに使うだけ）がある homebrew/core の formula（`brew info --json=v2` の `.tap` が `homebrew/core`）は、侵害の確認（advisory、報道、署名・attestation、差分）が通り、候補版で直っていると確かめられれば（advisory の `patched_versions` に候補版が入る）、修正版が 168 時間未満でも 168 時間を理由にした `要判断` にしない（メジャー跨ぎなどほかの印はそのまま）。upstream の repo が出しただけの advisory（unreviewed、repository security advisory）は maintainer が出せるので数えず、今までどおり `要判断`。確認不可（コード確認不可など）が残ったときも `要判断`。homebrew/core は review を通ってから bottle が作られ、attestation で検証される。brew は最新版しか入れられないので、advisory のある現行版を使い続けるより上げるほうが安全。advisory が無い formula には使わない（168 時間未満は見送り）。第三者 tap の formula と cask は上の `要判断` のまま |
 | mise | メジャー内に留める。python・ruby は minor もメジャー扱いで patch のみ。0.x 系は先頭番号（`0`）だけをメジャーと見なし、minor も上げる |
 | mise の例外: gcloud | 版ごとにメジャー番号が上がる（`588.0.0` → `589.0.0`）ので、メジャー内のルールを外して最新まで上げる。7 日ルールと侵害確認はほかと同じにかける |
 | brew・uv tool・gh の拡張 | メジャー跨ぎは表で印（`メジャー跨ぎ`）を付け、既定は除外。承認時に選べるようにする。0.x の扱いは mise と同じ |
 | 候補の条件 | 候補は現在の版より新しいこと。7 日ルールで選んだ版が現在以下なら「候補なし」 |
-| cask・formula | brew は最新版しか入れられない。最新が 168 時間未満なら古い版に下げる手段はないので見送る |
+| cask・formula | brew は最新版しか入れられない。最新が 168 時間未満なら古い版に下げる手段はないので見送る（修正版の例外を除く） |
 | zeno.zsh | 公開時刻は GitHub の repository activity API（`GET /repos/{o}/{r}/activity`）の `timestamp`。main に push・PR の merge が届いた、GitHub 側の時刻で、作者が書き換えられる commit の日時は使わない。候補は 168 時間前の時点の main の先頭（その時刻以前で最新の activity の `after`）。168 時間前以前の activity が取れなければ公開時刻不明として見送る（update-nvim-plugins の「版の上げ方のルール」と同じ） |
 
 ## Execution Process
@@ -101,7 +102,7 @@ uv 管理の Python の minor（以下 `<PYVER>`）は、uv tool の候補があ
 
 ### 手順 2: 侵害の事前確認（候補ごと）
 
-2-1 と 2-2 は全候補で行う。2-1 で 168 時間未満と分かった候補は、2-2 で現行版に advisory がなければ見送りが決まるので、2-3・2-4 を省く。現行版に advisory があれば修正版の例外として 2-3・2-4 も行う。
+2-1 と 2-2 は全候補で行う。2-1 で 168 時間未満と分かった候補は、2-2 で現行版に advisory がなければ見送りが決まるので、2-3・2-4 を省く。現行版に advisory があれば修正版の例外として 2-3・2-4 も行う（homebrew/core の formula は、通れば更新可）。
 
 候補が 5 件を超えたら、ツールごとにサブエージェント（Agent）へ分けて並列に回す。各エージェントには下の 4 項目と結果の書式（表の 1 行）を渡す。
 
@@ -171,11 +172,11 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 
 | 判定 | 条件 |
 |---|---|
-| 更新可 | 168 時間以上、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される。署名の無い物は checksum が合うか commit で固定できればよい）、危険箇所に異常なし |
-| 見送り | 168 時間未満、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
-| 要判断 | 修正版の例外、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`） |
+| 更新可 | 168 時間以上、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される。署名の無い物は checksum が合うか commit で固定できればよい）、危険箇所に異常なし。homebrew/core の formula で現行版に GitHub が review した advisory があり、候補版で直っていると確かめられたときは、168 時間未満でも、ほかの条件が通れば更新可（修正版の例外。メジャー跨ぎなどの印は残る） |
+| 見送り | 168 時間未満（上の homebrew/core の formula の例外を除く）、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
+| 要判断 | 修正版の例外（GitHub が review した advisory で直った homebrew/core の formula を除く。review されていない advisory、確認不可が残った formula は含む）、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`） |
 
-巻き込み依存が「見送り」なら、その親も「見送り」にする。同じように、uv 管理の Python のビルドが「見送り」なら、それを使う uv tool の行も「見送り（Python のビルドが 168 時間未満）」にし、168 時間を超える時刻を書く。
+巻き込み依存が「見送り」なら、その親も「見送り」にする。同じように、uv 管理の Python のビルドが「見送り」なら、それを使う uv tool の行も「見送り（Python のビルドが 168 時間未満）」にし、168 時間を超える時刻を書く。例外で上げる homebrew/core の formula の巻き込み依存が advisory 無しで 168 時間未満なら、依存が見送りになり親も見送りになる。
 
 ### 手順 3: 表を示して承認を得る
 

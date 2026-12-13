@@ -30,6 +30,13 @@ HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --dry-run --formula <自分で入れた o
 gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' --jq '.[0] | "\(.commit.committer.date) \(.commit.message|split("\n")[0])"'
 ```
 
+## 手順 2-2: 修正版の例外
+
+- 候補が homebrew/core の formula かは `brew info --json=v2 <name>` の `.tap`（`homebrew/core`）で見る
+- 例外のきっかけにするのは、GitHub が review した advisory（GitHub Advisory Database の reviewed）だけ。`brew outdated --vulnerable`（OSV）の結果は GHSA や CVE の ID を控えて、`gh api 'advisories?type=reviewed&ecosystem=<eco>&affects=<upstream の名前>'` か `cve_id=` で reviewed かを確かめる。tap の repo（`Homebrew/homebrew-core`）では引かない。`OSV 走査不可` のとき、reviewed でないとき、upstream の repo の advisory だけのときは例外に入れず「要判断」
+- 候補版で直っているかは、その advisory の `patched_versions` に候補版が入るかで見る
+- 168 時間未満でも更新可にしてよいのは、上を満たす homebrew/core の formula だけ。それでも 2-3・2-4 の確認が通ることが条件で、確認不可（upstream のコードが見られないなど）が残れば「要判断」。メジャー跨ぎなど、168 時間以外の印は残る。第三者 tap の formula と cask は修正版の例外のまま「要判断」。最終の判定は SKILL.md の表に従う
+
 ## 手順 2-4: revision だけの更新
 
 - brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る
