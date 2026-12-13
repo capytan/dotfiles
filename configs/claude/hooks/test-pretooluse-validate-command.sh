@@ -87,6 +87,15 @@ check deny "git push '--force-with-lease=feat/foo:$SHA' origin feat/foo"
 check deny "B=main; git push origin --force-with-lease=\$B:$SHA \$B"
 check deny "git push origin --force-with-lease=\${B}:$SHA \${B}"
 check deny "git push origin --force-with-lease=ma\\in:$SHA ma\\in"
+# git は heads/main も refs/heads/main に当てる
+check deny "git push --force-with-lease=heads/main:$SHA origin heads/main"
+check deny "git push --force-with-lease=feat/x:$SHA origin feat/x:heads/main"
+# 行継続や変数で書いたコマンド名は、文字列からは push と分からない
+check deny "$(printf 'git push --force-with-lease=feat/foo:%s origin feat/foo\ngit pu\\\nsh -f origin main' "$SHA")"
+check deny "git push --force-with-lease=feat/foo:$SHA origin feat/foo; G=git; \$G push -f origin main"
+# refspec を省くと remote.<name>.mirror の設定で全 ref が強制更新されうる
+check deny "git push --force-with-lease=feat/foo:$SHA origin"
+check deny "git push --force-with-lease=feat/foo:$SHA origin feat/foo && cat .env"
 # 引用符や `\` で書いた -f / +refspec は、git が引用符を外して受ける
 check deny "git push --force-with-lease=feat/foo:$SHA '-f' origin feat/foo"
 check deny "git push --force-with-lease=feat/foo:$SHA \\-f origin feat/foo"

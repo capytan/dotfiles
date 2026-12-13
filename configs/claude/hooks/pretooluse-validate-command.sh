@@ -204,47 +204,49 @@ ask() {
 # +refspec は space・行頭・シェルクォート (' や ") の後に来る形を許容する
 # - SHA つきの lease だけを ask にするのは、リモートの先頭がその SHA のときだけ書き換わるため。
 #   SHA の無い形は remote-tracking ref と比べるので、fetch の後だと他人の push を黙って消す
-# - lease の ask は語の許可リストで判定する。引用符・`\`・`$`・global option (`-c remote.x.mirror=true`)・
-#   --mirror が混ざると、文字列からは書き換わる ref を決められない (`$B` や `ma\in` は main に展開される)
+# - lease の ask は、コマンド全体が `git push` 1 つで、語が許可リストに収まるときだけ。
+#   引用符・`\`・`$`・区切り・global option (`-c remote.x.mirror=true`)・--mirror が混ざると、
+#   文字列からは実行される push と書き換わる ref を決められない (`$B` や `ma\in` は main、
+#   `pu\<改行>sh` は push に展開される)
+# - refspec を必須にするのは、省くと remote.<name>.mirror や push の設定で全 ref が強制更新されうるため
+# - git は `heads/main` も refs/heads/main に当てるので、既定ブランチの判定に含める
 # - SHA は完全長に限る。短い hex は同じ名前のローカルの ref があればそちらに解決される
 # - ask は後ろの deny の rules を評価してから出す。ここで exit すると `&& rm -rf` が ask に化ける
 _FORCE_PUSH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(--force([-a-zA-Z]*)?\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|(^|[[:space:]'"'"'"])\+[[:alnum:]_/@.^~:-])'
 _DEFAULT_BRANCHES='main|master|develop'
-_DEFAULT_REF_RE="^(refs/heads/)?($_DEFAULT_BRANCHES)\$"
+_DEFAULT_REF_RE="^((refs/)?heads/)?($_DEFAULT_BRANCHES)\$"
 _LEASE_TOKEN_RE='^--force-with-lease=([[:alnum:]._/-]+):([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'
 _PUSH_ARG_RE='^([[:alnum:]._/-]+)(:([[:alnum:]._/-]+))?$'
 
-# stdout: lease で書き換える ref 名 (空白区切り)。素直な形でない push があれば 1 を返す
+# stdout: lease で書き換える ref 名 (空白区切り)。素直な形でなければ 1 を返す
 _plain_lease_refs() {
-  local segs seg t ref dst refs="" i n
+  local t ref dst refs="" pos=0 i n
   local -a toks
-  segs=${_COMMAND_LINES//[$_SEGMENT_SEP_CLASS()]/$'\n'}
-  while IFS= read -r seg; do
-    t=${seg//[\\\'\"]/}
-    [[ "$t" == *git*push* ]] || continue
-    read -r -a toks <<<"$seg"
-    n=${#toks[@]}
-    [ "$n" -ge 2 ] && [ "${toks[0]}" = git ] && [ "${toks[1]}" = push ] || return 1
-    i=2
-    while [ "$i" -lt "$n" ]; do
-      t=${toks[$i]}
-      i=$((i + 1))
-      if [[ "$t" =~ $_LEASE_TOKEN_RE ]]; then
-        ref=${BASH_REMATCH[1]}
-        [[ "$ref" =~ $_DEFAULT_REF_RE ]] && return 1
-        refs+=" $ref"
-        continue
-      fi
-      case "$t" in
-        --force-if-includes | -u | --set-upstream | -v | --verbose | -q | --quiet | --no-verify) continue ;;
-        -*) return 1 ;;
-      esac
-      [[ "$t" =~ $_PUSH_ARG_RE ]] || return 1
-      dst=${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}
-      [[ "$dst" =~ $_DEFAULT_REF_RE ]] && return 1
-    done
-  done <<<"$segs"
-  [ -n "$refs" ] || return 1
+  case "$_COMMAND_LINES" in *[$_SEGMENT_SEP_CLASS'()']*) return 1 ;; esac
+  case "$COMMAND" in *\\*) return 1 ;; esac
+  read -r -a toks <<<"$COMMAND"
+  n=${#toks[@]}
+  [ "$n" -ge 2 ] && [ "${toks[0]}" = git ] && [ "${toks[1]}" = push ] || return 1
+  i=2
+  while [ "$i" -lt "$n" ]; do
+    t=${toks[$i]}
+    i=$((i + 1))
+    if [[ "$t" =~ $_LEASE_TOKEN_RE ]]; then
+      ref=${BASH_REMATCH[1]}
+      [[ "$ref" =~ $_DEFAULT_REF_RE ]] && return 1
+      refs+=" $ref"
+      continue
+    fi
+    case "$t" in
+      --force-if-includes | -u | --set-upstream | -v | --verbose | -q | --quiet | --no-verify) continue ;;
+      -*) return 1 ;;
+    esac
+    [[ "$t" =~ $_PUSH_ARG_RE ]] || return 1
+    pos=$((pos + 1))
+    dst=${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}
+    [[ "$dst" =~ $_DEFAULT_REF_RE ]] && return 1
+  done
+  [ "$pos" -ge 2 ] && [ -n "$refs" ] || return 1
   printf '%s' "${refs# }"
 }
 
