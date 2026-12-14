@@ -4,6 +4,7 @@
 - For technical terms, use the original term or the katakana form in common use (support → サポート, not 支え); don't force a native Japanese word, and use the original when the Japanese translation is ambiguous. This holds for all Japanese output, including briefs and drafts that other agents or PRs/issues will copy verbatim
 
 ## 文章の書き方
+
 会話での回答やドキュメントなど、日本語の文章を生成するときは次のルールに従う。
 
 - ユーザーが意思を持って行うことは能動態、システムが自動で行うことは受動態で書く
@@ -33,6 +34,7 @@
   - 書き出しで、質問や依頼の内容を言い直さない
   - 本文が短いときは、要点のまとめを書かない
   - 会話の前の回答や、文書の前の章で書いた内容はくり返さず、「前の回答で挙げた〜」のように参照する
+  - 参照してよいのは同じ会話の中の回答か、同じ文書の中だけ。サブエージェントへの brief や PR・Issue の本文では、読み手が前の回答を見られないので参照せずに書く
 - 引用する原文（仕様書など）にこれらのルールに合わない表現があるときも、原文を書き換えずにそのまま引用する
 
 ## Workflow
