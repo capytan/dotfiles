@@ -100,11 +100,7 @@ A related one-line heuristic from an editorial JA guide `[community:low]` (https
 
 Many agent collections (especially Japanese-speaking community outputs and `awesome-claude-code-*` forks) use an `<example>`-block pattern with `Context:`, `user:`, `assistant:`, `<commentary>` subsections inside the description. This convention comes from Anthropic's internal-style prompt engineering guidance but **does not appear in any current official example** on code.claude.com/docs/en/sub-agents (retrieved 2026-04-17).
 
-**Implication:** When the prose description is already specific and contains trigger verbs, `<example>` blocks are redundant. Quality criteria should not penalize agents that follow the official prose-only style.
-
-### When `<example>` blocks add value `[community:mid]`
-
-Community consensus: use 2–4 examples when the triggering condition is ambiguous, contextual, or requires demonstrating proactive (auto-trigger) firing. For simple, explicit-invocation agents, a well-written one-paragraph description is sufficient.
+**Implication:** Do not ask for `<example>` blocks or give points for them. The trigger condition goes in 1–2 sentences of the description; flag `<example>` blocks as Minor (always-loaded context). `[custom]`
 
 ---
 

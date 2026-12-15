@@ -105,16 +105,12 @@ The description determines when the agent triggers. This is the single most impo
 for agent usefulness — a well-built agent that never fires is worthless.
 `[custom:derived-from-agent-reviewer]` + `[official]` + `[community:high]`
 
-**Two accepted styles (either satisfies this category):**
-
-Official Anthropic examples use a **prose-only** description (no `<example>` blocks).
-Many community collections use an **`<example>`-block** style (Context / user / assistant / `<commentary>`).
-Both are valid. Score the style the author chose against its own rubric below.
+**Style:** write the description as 1–2 prose sentences that state when the agent fires. An `<example>` block is not needed (Anthropic's documented agents use prose only, and pstack's agent descriptions are one sentence). A description that contains `<example>` blocks → -3 pts: they are always-loaded context, and the trigger condition belongs in the sentence. Do not give points for examples.
 
 **Length:** 10–5,000 characters.
 - Under 10 → 0 pts for entire category
 - Over 5,000 → -3 pts
-- **Official backing for the over-length deduction (added 2026-09-04)** `[official]`: descriptions are always-loaded context; Claude Code warns at startup when the *combined* custom-subagent descriptions exceed 15,000 tokens, with official guidance to "Trim the `description` fields… and move detail into each subagent's system prompt, which only loads when that subagent runs" (retrieved 2026-09-04). For a pool review, note when many long `<example>`-block descriptions together plausibly approach the budget.
+- **Official backing for the over-length deduction (added 2026-09-04)** `[official]`: descriptions are always-loaded context; Claude Code warns at startup when the *combined* custom-subagent descriptions exceed 15,000 tokens, with official guidance to "Trim the `description` fields… and move detail into each subagent's system prompt, which only loads when that subagent runs" (retrieved 2026-09-04). For a pool review, note when many long descriptions together plausibly approach the budget.
 
 **Trigger language (both styles):**
 - Description includes a clear "when to use" clause (e.g., "Use proactively after…", "Use when…", "Use immediately after…") → required
@@ -127,7 +123,7 @@ Both are valid. Score the style the author chose against its own rubric below.
 - Description contains a concrete action verb (`review`, `analyze`, `optimize`, `audit`, `debug`, `generate`, `refactor`) → PASS
 - Purely capability-based description without action verb ("security expert") → -3 pts
 
-#### B1. Prose-style scoring (official-aligned)
+#### Scoring
 
 - Specific trigger conditions stated (what event, what file type, what user intent) → 8 pts
 - Role/expertise area stated in a few words → 4 pts
@@ -136,16 +132,8 @@ Both are valid. Score the style the author chose against its own rubric below.
 - No behavioral instructions bleeding into description (routing only) → deduction-only: mixing instructions → -3 pts
 - Third-person voice (describes *what the agent does*, e.g., "Reviews code…", "Debugging specialist…") → deduction-only: second-person/imperative description ("You are…", "When invoked, you will…") → -3 pts `[official]` (Skills authoring guidance: "Always write in third person"). Note: this is the same deduction surface as the "behavioral instructions" check; do not double-count — apply -3 once if the description is written as an instruction to the agent.
 
-#### B2. `<example>`-block scoring (community-aligned)
-
-- 2–4 `<example>` blocks → 8 pts (3 recommended)
-- Fewer than 2 → -6 pts; zero → 0 pts for entire category
-- Each example contains `Context:`, `user:`, `assistant:`, and `<commentary>` → 4 pts
-- At least one explicit trigger + at least one proactive trigger example → 4 pts
-- User-message phrasing varies across examples → 4 pts
-
-**20 pts**: Top-tier in either style (crisp prose OR 3+ well-formed examples covering both trigger types)
-**15 pts**: Good but missing one dimension (no proactive trigger, or no action verb)
+**20 pts**: Top-tier (crisp prose that names the trigger condition and the action)
+**15 pts**: Good but missing one dimension (no action verb, or no proactive keyword where auto-delegation is wanted)
 **10 pts**: Description present but vague or lacking trigger clause
 **5 pts**: Minimal description, unclear when the agent fires
 **0 pts**: No description or effectively empty
