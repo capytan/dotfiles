@@ -1,6 +1,6 @@
 ---
 name: engineering-principles
-description: コードの設計・構造・検証の決まりの索引。当てはまる行の葉（references/）を開いてから手を動かす。関数やモジュールの境界をまたぐ変更、状態を持つロジック、外部のデータを受ける境界、retry される処理、テストを書く・残す判断、refactor、性能の改善、同じ前提の修正が 2 回落ちたときに使う。「どう設計する」「この形でいい？」「refactor して」「テストどう書く」「速くして」と頼まれたときも使う。設定ファイルだけの変更や 1 行の修正には使わない。設計の選択肢を広げるなら `superpowers:brainstorming`、ADR を書くなら `architect` の agent を使う。
+description: コードの設計・構造・検証の決まりの索引。当てはまる行の葉（references/）を開いてから手を動かす。関数やモジュールの境界をまたぐ変更、状態を持つロジック、外部のデータを受ける境界、retry される処理、テストを書く・残す判断、refactor、性能の改善、同じ前提の修正が 2 回落ちたときに使う。「どう設計する」「この形でいい？」「refactor して」「テストどう書く」「速くして」と頼まれたときも使う。設定ファイルだけの変更や 1 行の修正には使わない。ADR を書くなら `architect` の agent を使う。
 ---
 
 # engineering-principles
@@ -30,9 +30,9 @@ description: コードの設計・構造・検証の決まりの索引。当て�
 
 ## 検証（出す前）
 
-- 実物で確かめる。機能を走らせる、実際の値を読む、diff を見る。「コンパイルが通った」や自己報告は証拠でない（`superpowers:verification-before-completion`）。確認は再実行できる script にする
+- 実物で確かめる。機能を走らせる、実際の値を読む、diff を見る。「コンパイルが通った」や自己報告は証拠でない。確認は再実行できる script にする
 - テストは利用者が観察できる振る舞いを assert する。[test-behavior-not-implementation](references/test-behavior-not-implementation.md)
-- bug は再現してから、症状でなく最初に間違った場所を直す。手順は `superpowers:systematic-debugging`。同じ前提の修正が 2 回落ちたら前提を疑う。[attack-the-premise](references/attack-the-premise.md)
+- bug は再現してから、症状でなく最初に間違った場所を直す。[bug-fix](references/bug-fix.md)。同じ前提の修正が 2 回落ちたら前提を疑う。[attack-the-premise](references/attack-the-premise.md)
 - refactor は先に振る舞いの契約を固定する。[refactoring-pin](references/refactoring-pin.md)
 - 複数の単位の作業は、1 単位ごとに確認してから次へ進む。commit は、失敗するテスト → 修正、引き算 → 作り直し、baseline → 変更の順に並べる
 - 性能は速くする順に試す。[perf-order](references/perf-order.md)。測った数字を出す前に `explain-the-number`
