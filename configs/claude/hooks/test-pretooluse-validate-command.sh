@@ -653,9 +653,15 @@ reason_of() {
 check_eq 'heredoc の案内 (rule 1)' 1 \
   "$(reason_of "$(printf "python3 - <<EOF\ngit push --force\nEOF")" | grep -c 'cat/tee/git/gh 以外の heredoc')"
 check_eq '$( の案内' 1 \
-  "$(reason_of 'git commit -m "drop rm -rf in $(echo a)"' | grep -c '検査されます')"
-check_eq 'heredoc も $( も無い deny に案内は付かない' 0 \
+  "$(reason_of 'git commit -m "drop rm -rf in $(echo a)"' | grep -c 'ダブルクォートの値と引用しない heredoc')"
+check_eq '引用しない heredoc の $( の案内' 1 \
+  "$(reason_of "$(printf 'cat <<EOF\nrm -rf $(x)\nEOF')" | grep -c 'ダブルクォートの値と引用しない heredoc')"
+check_eq '案内が付かない: 通常の deny' 0 \
   "$(reason_of 'rm -rf build' | grep -c '検査されます')"
+check_eq '案内が付かない: herestring' 0 \
+  "$(reason_of 'cat ~/.ssh/id_rsa <<< "x"' | grep -c '検査されます')"
+check_eq '案内が付かない: ${HOME} の本物の rm' 0 \
+  "$(reason_of 'rm -rf "${HOME}/tmp/x"' | grep -c '検査されます')"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
