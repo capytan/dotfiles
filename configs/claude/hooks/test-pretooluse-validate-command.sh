@@ -116,6 +116,23 @@ check deny "git push origin --force-with-lease=feat/foo:$SHA \\+feat/foo"
 # lease の対象でない ref もまとめて強制更新する
 check deny "git push --mirror --force-with-lease=feat/foo:$SHA origin"
 check deny "git -c remote.origin.mirror=true push --force-with-lease=feat/foo:$SHA origin"
+# 引用符・`\` を使うと、そのまま通る force 系の形があった
+check deny "git push '-f' origin foo"
+check deny 'git push "-f" origin foo'
+check deny "git push -'f' origin foo"
+check deny "git push origin '+foo'"
+check deny 'git push origin \+foo'
+check deny "git push -'-force' origin foo"
+check deny "git push --for'ce' origin foo"
+# --mirror は remote の全 ref を強制更新し、ローカルに無い ref を削除する
+check deny 'git push --mirror origin'
+check deny 'git push --mirror'
+# 通常の push と、引用符を含むだけの正常系は変えない
+check allow 'git push origin feat/foo'
+check allow "git push origin 'feat/foo'"
+check allow 'git push -u origin feat/foo'
+check allow 'git push --tags'
+check allow "git commit -m 'fix -f flag' && git push origin foo"
 # ask を先に出すと、後ろの segment の deny が確認に化ける
 check deny "git push --force-with-lease=feat/foo:$SHA origin feat/foo:refs/heads/feat/foo && git push -f origin bar"
 check deny "git push --force-with-lease=feat/foo:$SHA origin feat/foo:refs/heads/feat/foo && rm -rf /tmp/x"
