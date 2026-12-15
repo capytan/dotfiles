@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, Edit, WebSearch, WebFetch, AskUserQuestion, Agent
 
 ## 守ること
 
-- 上流の branch に push されてから 168 時間未満の commit は、修正版の例外（前提の表）を除き見送る（以下「7 日ルール」）
+- 上流の branch に push されてから 168 時間未満の commit は、修正版の例外（版の上げ方のルールの表）を除き見送る（以下「7 日ルール」）
 - 特定のプラグインだけを頼まれた場合も手順は同じ。対象をそのプラグインに絞って回す
 - 「Mason のツールを更新」「Mason のツールの脆弱性を消して」と頼まれたら、手順 1 の `cutoff`、手順 2-5、「Mason のツールの入れ替え」の節だけを回す（`references/plugin-checks.md` は冒頭の `cutoff` と 2-5 の節だけを読む）
 - 手順 1〜4 は読み取りだけ。承認の前にプラグインを入れ替えない。`:Lazy update`・`:Lazy sync`・`:Lazy` の画面の `U`・`S` を使わない（branch の先頭や最新の tag まで、確かめずに進む）

@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion, Agent
 
 ## 守ること
 
-- 公開から 168 時間未満の版は、修正版の例外（前提の表）を除き見送る（以下「7 日ルール」）
+- 公開から 168 時間未満の版は、修正版の例外（版の上げ方のルールの表）を除き見送る（以下「7 日ルール」）
 - 記録は会話に表を出すだけで、ファイルには残さない
 - 特定ツール 1 つだけの更新を頼まれた場合も手順は同じ。対象をそのツールに絞って回す
 - 手順 1〜3 は読み取りだけ。承認の前に更新系コマンド（`uv self update`、`uv tool install/upgrade`、`mise self-update`、`mise use`、`mise upgrade`、`brew upgrade`、`gh extension install/upgrade`、拡張のディレクトリの `mv`、zeno.zsh の `git checkout`）を実行しない
