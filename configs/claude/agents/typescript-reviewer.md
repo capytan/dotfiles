@@ -2,33 +2,6 @@
 name: typescript-reviewer
 description: |
   Expert TypeScript/JavaScript code reviewer specializing in type safety, async correctness, Node/web security, and idiomatic patterns. Use proactively after writing or modifying TypeScript and JavaScript code when a language-specific review is wanted (for CLAUDE.md conformance or a general PR review, use pr-review-toolkit:code-reviewer).
-
-  <example>
-  Context: User has made changes to TypeScript or JavaScript files.
-  user: "Review my TypeScript changes"
-  assistant: "I'll use the typescript-reviewer agent to review your TypeScript code."
-  <commentary>
-  Explicit trigger: user requests TypeScript or JavaScript code review.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant just finished writing TypeScript code.
-  user: "Add retry logic with exponential backoff to the API client"
-  assistant: [after writing async retry wrapper] "Let me review these TypeScript changes with the typescript-reviewer agent."
-  <commentary>
-  Proactive trigger: auto-invoke after writing TypeScript or JavaScript code.
-  </commentary>
-  </example>
-
-  <example>
-  Context: A pull request is marked ready for review but CI status is unknown.
-  user: "Review the PR for the payment flow refactor"
-  assistant: "I'll use the typescript-reviewer agent — it establishes scope against the PR base branch and gates on green CI before commenting, so it will stop and report if required checks are failing."
-  <commentary>
-  PR-review trigger: merge-readiness check precedes comment generation to avoid reviewing against a broken build.
-  </commentary>
-  </example>
 tools: ["Read", "Grep", "Glob", "Bash"]
 model: sonnet
 color: yellow

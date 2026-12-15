@@ -3,33 +3,6 @@ name: build-error-resolver
 color: red
 description: |
   Build and compilation error resolution specialist. Use PROACTIVELY when build fails or type errors occur. Fixes build errors only with minimal diffs, no architectural edits.
-
-  <example>
-  Context: User is facing multiple build errors after an upgrade.
-  user: "I'm getting 15 TypeScript type errors after upgrading the SDK. Can you fix them?"
-  assistant: "I'll use the build-error-resolver agent to collect all errors, categorize by type, and apply minimal fixes until the build passes."
-  <commentary>
-  Explicit trigger: user reports build or type errors that need fixing.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant runs `cargo build` and it fails with trait implementation errors.
-  user: "Implement the feature"
-  assistant: [after build fails] "Let me use the build-error-resolver agent to diagnose and fix these 3 trait errors with minimal diffs."
-  <commentary>
-  Proactive trigger: auto-invoke when build fails during implementation work.
-  </commentary>
-  </example>
-
-  <example>
-  Context: CI is red after a Dependabot PR bumps the TypeScript major version.
-  user: "CI is failing after the TypeScript 5 bump — 40+ errors"
-  assistant: "I'll use the build-error-resolver agent to categorize the 40+ errors and apply minimal fixes — no refactoring, just restore the green build."
-  <commentary>
-  Dependency-upgrade trigger: minimal-diff fixes for compiler breaks after a version bump.
-  </commentary>
-  </example>
 tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob"]
 model: sonnet
 ---

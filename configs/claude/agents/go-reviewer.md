@@ -2,33 +2,6 @@
 name: go-reviewer
 description: |
   Expert Go code reviewer specializing in idiomatic Go, concurrency patterns, error handling, and performance. Use proactively after writing or modifying Go code when a language-specific review is wanted (for CLAUDE.md conformance or a general PR review, use pr-review-toolkit:code-reviewer).
-
-  <example>
-  Context: User has made changes to Go files.
-  user: "Review my Go changes"
-  assistant: "I'll use the go-reviewer agent to review your Go code."
-  <commentary>
-  Explicit trigger: user requests Go code review.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant just finished writing Go code.
-  user: "Implement the cache layer with TTL eviction"
-  assistant: [after writing a cache + goroutines] "Let me review these Go changes with the go-reviewer agent."
-  <commentary>
-  Proactive trigger: auto-invoke after writing Go code.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User added a goroutine-based worker pool and wants a safety review.
-  user: "Check the worker pool — I'm worried about goroutine leaks"
-  assistant: "I'll use the go-reviewer agent to audit the goroutine lifecycle — context cancellation, channel buffering, sync.WaitGroup coordination."
-  <commentary>
-  Concurrency trigger: goroutine lifecycle audit for leak and cancellation correctness.
-  </commentary>
-  </example>
 tools: ["Read", "Grep", "Glob", "Bash"]
 model: sonnet
 color: cyan

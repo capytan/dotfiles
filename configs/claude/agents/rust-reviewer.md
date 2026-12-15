@@ -2,33 +2,6 @@
 name: rust-reviewer
 description: |
   Expert Rust code reviewer specializing in ownership, lifetimes, error handling, unsafe usage, and idiomatic patterns. Use proactively after writing or modifying Rust code when a language-specific review is wanted (for CLAUDE.md conformance or a general PR review, use pr-review-toolkit:code-reviewer).
-
-  <example>
-  Context: User has made changes to Rust files.
-  user: "Review my Rust changes"
-  assistant: "I'll use the rust-reviewer agent to review your Rust code."
-  <commentary>
-  Explicit trigger: user requests Rust code review.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant just finished writing Rust code.
-  user: "Implement the streaming parser for the log format"
-  assistant: [after writing an async tokio parser] "Let me review these Rust changes with the rust-reviewer agent."
-  <commentary>
-  Proactive trigger: auto-invoke after writing Rust code.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User added an unsafe block for FFI bindings.
-  user: "I added unsafe code for the C interop layer — can you check it?"
-  assistant: "I'll use the rust-reviewer agent to verify the `// SAFETY:` comments document the invariants and that the unsafe boundary is minimal."
-  <commentary>
-  unsafe-focused trigger: review demands explicit `// SAFETY:` comments and narrow unsafe surface area.
-  </commentary>
-  </example>
 tools: ["Read", "Grep", "Glob", "Bash"]
 model: sonnet
 color: red

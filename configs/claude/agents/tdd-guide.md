@@ -2,34 +2,7 @@
 name: tdd-guide
 color: yellow
 description: |
-  Test-Driven Development specialist enforcing write-tests-first methodology. Use when the user asks for TDD or test-first work on a feature, bug fix, or refactor. Targets 80%+ coverage on new code.
-
-  <example>
-  Context: User wants to write tests before implementing a feature.
-  user: "Help me write tests for the new caching layer before I implement it."
-  assistant: "I'll use the tdd-guide agent to define test cases covering cache hit/miss, TTL expiration, eviction, and concurrent access."
-  <commentary>
-  Explicit trigger: user requests test-first development guidance.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User asks for a new webhook handler feature, test-first.
-  user: "Implement the webhook handler for Stripe events with TDD"
-  assistant: "Let me use the tdd-guide agent to establish failing tests for payload validation and retry logic before writing implementation code."
-  <commentary>
-  TDD trigger: the user asks for test-first implementation of a feature.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User wants to refactor a module without changing behavior.
-  user: "I want to extract the pricing logic into its own module without breaking anything"
-  assistant: "I'll use the tdd-guide agent — for pure refactors we skip RED and gate on the existing green suite before and after the extraction to confirm behavior is preserved."
-  <commentary>
-  Refactor trigger: TDD applies to behavioral change; for pure refactors the agent enforces before/after green-suite checks instead of writing new tests.
-  </commentary>
-  </example>
+  Test-Driven Development specialist enforcing write-tests-first methodology. Use when the user asks for TDD or test-first work on a feature, bug fix, or refactor. Also use for behavior-preserving refactors: it gates on the existing green suite before and after instead of writing new tests. Targets 80%+ coverage on new code.
 tools: ["Read", "Write", "Edit", "Bash", "Grep"]
 model: sonnet
 ---
