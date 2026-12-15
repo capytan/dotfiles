@@ -30,7 +30,7 @@ description: コードの設計・構造・検証の決まりの索引。当て�
 
 ## 検証（出す前）
 
-- 実物で確かめる。機能を走らせる、実際の値を読む、diff を見る。「コンパイルが通った」や自己報告は証拠でない。確認は再実行できる script にする
+- 実物で確かめる。機能を走らせる、実際の値を読む、diff を見る。「コンパイルが通った」や自己報告は証拠でない。確認は再実行できる script にする。確認が落ちたら、仕組みより先に観察の方法を疑う
 - テストは利用者が観察できる振る舞いを assert する。[test-behavior-not-implementation](references/test-behavior-not-implementation.md)
 - bug は再現してから、症状でなく最初に間違った場所を直す。[bug-fix](references/bug-fix.md)。同じ前提の修正が 2 回落ちたら前提を疑う。[attack-the-premise](references/attack-the-premise.md)
 - refactor は先に振る舞いの契約を固定する。[refactoring-pin](references/refactoring-pin.md)
