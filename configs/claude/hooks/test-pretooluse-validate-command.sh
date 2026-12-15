@@ -645,5 +645,17 @@ check_eq 'parse できない入力の終了コード' 1 $?
 check_eq 'settings.json の validator 登録' '{"onFailure":"block","timeout":10}' \
   "$(jq -c '[.hooks.PreToolUse[].hooks[] | select(.command | test("pretooluse-validate-command"))][0] | {onFailure, timeout}' "$SETTINGS" 2>/dev/null)"
 
+# --- deny/ask メッセージの案内: 引用符・heredoc の中の literal が当たったときだけ付く ---
+reason_of() {
+  "$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')" |
+    jq -r '.hookSpecificOutput.permissionDecisionReason // ""'
+}
+check_eq 'heredoc の案内 (rule 1)' 1 \
+  "$(reason_of "$(printf "python3 - <<EOF\ngit push --force\nEOF")" | grep -c 'cat/tee/git/gh 以外の heredoc')"
+check_eq '$( の案内' 1 \
+  "$(reason_of 'git commit -m "drop rm -rf in $(echo a)"' | grep -c '検査されます')"
+check_eq 'heredoc も $( も無い deny に案内は付かない' 0 \
+  "$(reason_of 'rm -rf build' | grep -c '検査されます')"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
