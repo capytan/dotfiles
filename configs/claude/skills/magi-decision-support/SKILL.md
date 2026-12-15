@@ -18,7 +18,7 @@ Each run starts three subagents, so use MAGI only when the user asks for it or f
 
 ## How to Invoke
 
-Invoke this skill (`/magi-decision-support`) or describe a decision between concrete named options:
+Invoke this skill (`/magi-decision-support`) or describe a decision that fits the criteria above:
 
 ```
 Should we normalize this database table or keep it denormalized? Is this the right architectural approach?
