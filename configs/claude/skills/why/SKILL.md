@@ -1,6 +1,6 @@
 ---
 name: why
-description: 「なぜこうなっているか」に、コードからの推測でなく記録（commit、PR の議論、Issue、ADR、インシデントの記録、CloudTrail・AWS Config の履歴）から、出所つきの引用で答える。「なぜこう作った」「なぜこれを選んだ」「この値の理由」「誰がいつ変えた」「この設計の経緯」と聞かれたとき、regression や postmortem で経緯を追うときに使う。今どう動くか（how）や、「なぜテストが落ちる」のような今の不具合の原因の調査には使わない（`superpowers:systematic-debugging`）。
+description: 「なぜこうなっているか」に、コードからの推測でなく記録（commit、PR の議論、Issue、ADR、インシデントの記録、CloudTrail・AWS Config の履歴）から、出所つきの引用で答える。「なぜこう作った」「なぜこれを選んだ」「この値の理由」「誰がいつ変えた」「この設計の経緯」と聞かれたとき、regression や postmortem で経緯を追うときに使う。今どう動くか（how）や、「なぜテストが落ちる」のような今の不具合の原因の調査には使わない（`engineering-principles` の bug-fix を使う）。
 ---
 
 # why
