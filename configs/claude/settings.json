@@ -344,7 +344,8 @@
   "enableAllProjectMcpServers": false,
   "enabledMcpjsonServers": [],
   "skillOverrides": {
-    "doubt-driven-development": "user-invocable-only"
+    "doubt-driven-development": "user-invocable-only",
+    "yomiyasu": "name-only"
   },
   "hooks": {
     "PreToolUse": [
