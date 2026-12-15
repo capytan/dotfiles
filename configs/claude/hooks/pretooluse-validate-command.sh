@@ -20,6 +20,9 @@ if [ "$TOOL_NAME" != "Bash" ]; then
 fi
 
 COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
+_NOTE_HD=0
+_NOTE_SUBST=0
+_STRIPPED=""
 
 # 空コマンドは早期 allow
 [ -z "$COMMAND" ] && exit 0
@@ -86,7 +89,10 @@ _strip_heredoc_bodies() {
       trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
       if [ "$trimmed" = "$delim" ]; then
         # quoted はリテラル。unquoted は展開されるので実行経路が無いときだけ捨てる
-        [ "$quoted" = "1" ] || _is_inert_text "$body" || out+="$body"
+        if [ "$quoted" != "1" ] && ! _is_inert_text "$body"; then
+          out+="$body"
+          _NOTE_SUBST=1
+        fi
         delim=""
         body=""
       else
@@ -98,7 +104,7 @@ _strip_heredoc_bodies() {
     if [[ "$line" =~ $_HEREDOC_START_RE ]]; then
       # delim を先に確定させる (_heredoc_consumer_is_safe も [[ =~ ]] で BASH_REMATCH を潰す)
       delim="${BASH_REMATCH[2]}"
-      _heredoc_consumer_is_safe "$line" || { delim=""; continue; }
+      _heredoc_consumer_is_safe "$line" || { delim=""; _NOTE_HD=1; continue; }
       # `<<\EOF` も bash では quoted で終端は `EOF`。`\` を剥がさないと終端が一致しない
       case "$delim" in
         *\'* | *\"* | *\\*) quoted=1 ;;
@@ -112,13 +118,13 @@ _strip_heredoc_bodies() {
   done <<< "$1"
   # fail-safe: 終端が見つからなければ heredoc の誤認 (`cat "a << b"` 等)。除去結果を
   # 捨てて入力を返す。素通りさせると捨てた行に隠れた実コマンドが allow される。
-  [ -n "$delim" ] && { printf '%s' "$1"; return; }
-  printf '%s' "$out"
+  [ -n "$delim" ] && { _STRIPPED=$1; _NOTE_HD=1; return; }
+  _STRIPPED=$out
 }
 
 # guard: `<<` が無ければループごと飛ばす (見逃しても検査側に倒れるので穴は開かない)
 case "$COMMAND" in
-  *'<<'*) COMMAND=$(_strip_heredoc_bodies "$COMMAND") ;;
+  *'<<'*) _strip_heredoc_bodies "$COMMAND"; COMMAND=$_STRIPPED ;;
 esac
 
 # message / body 系フラグの引用符付き値を空にする。
@@ -148,18 +154,19 @@ _strip_flag_values() {
     if [[ "$ctx" =~ $_SEGMENT_LEADER_RE ]]; then
       case "$val" in
         \'*) out+="$pre$head''" ;;
-        *) if _is_inert_text "$val"; then out+="$pre$head\"\""; else out+="$pre$full"; fi ;;
+        *) if _is_inert_text "$val"; then out+="$pre$head\"\""; else out+="$pre$full"; _NOTE_SUBST=1; fi ;;
       esac
     else
       out+="$pre$full"
     fi
   done
-  printf '%s' "$out$rest"
+  _STRIPPED=$out$rest
 }
 
 # guard: 引用符付きの message 系フラグを含まないコマンドは丸ごと飛ばす
 if [[ "$COMMAND" =~ $_MSG_FLAG_VALUE_RE ]]; then
-  COMMAND=$(_strip_flag_values "$COMMAND")
+  _strip_flag_values "$COMMAND"
+  COMMAND=$_STRIPPED
 fi
 
 # 改行 (bash line continuation `\<nl>` 等) を空白に正規化。
@@ -169,9 +176,17 @@ fi
 _COMMAND_LINES=${COMMAND//$'\\\n'/ }
 COMMAND=$(printf '%s' "$COMMAND" | tr '\n' ' ')
 
+# 引用符・heredoc の中の literal が当たったときだけ、なぜ検査されたかと書き方を足す
+_reason_with_note() {
+  local reason=$1
+  [ "$_NOTE_HD" = 1 ] && reason="$reason python3 - や ssh など cat/tee/git/gh 以外の heredoc は本文も検査されます。実行しない文字列として引くだけなら cat <<'EOF' で書いてください。"
+  [ "$_NOTE_SUBST" = 1 ] && reason="$reason git/gh のダブルクォートの値と引用しない heredoc の本文は、\` \$( \${ を含むと検査されます。シングルクォートか <<'EOF' で書いてください。"
+  printf '%s' "$reason"
+}
+
 # deny 出力ヘルパ: 現行 Claude Code hook 契約 (hookSpecificOutput.permissionDecision) に準拠
 deny() {
-  jq -n --arg reason "$1" '{
+  jq -n --arg reason "$(_reason_with_note "$1")" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
@@ -183,7 +198,7 @@ deny() {
 
 # ask 出力ヘルパ: deny と同じ契約で permissionDecision を "ask" にする (ユーザーに確認プロンプトを出す)
 ask() {
-  jq -n --arg reason "$1" '{
+  jq -n --arg reason "$(_reason_with_note "$1")" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "ask",
