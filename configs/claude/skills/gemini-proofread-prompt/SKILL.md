@@ -12,16 +12,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py *), Read
 
 規則の本文は `references/prompt-template.md` にある。規則を変えるときはこのファイルだけを直す。否定対比の変種と冗長表現は `natural-japanese` の `references/negation.md` と `references/patterns.md` から取ったもので、Gemini に単独で渡すためにコピーしている。あちらを直したら、こちらも合わせる。`scripts/build_prompt.py` がテンプレートのプレースホルダ（`{{DOC_TYPE}}`、`{{SPACING}}`、`{{FENCE}}`、`{{TEXT}}`）を埋め、認証情報らしい文字列を探し、`pbcopy` でクリップボードに入れる。
 
-## When to Use This Skill
-
-発動する依頼:
-- 「Gemini で校正するプロンプトを作って」「Gemini に推敲させたい」「Gemini 用の校正プロンプト」
-- 「この文（このファイル、さっきの返答）を Gemini でチェックしたい」
-
-使わないケース:
-- Claude 自身に推敲させたい → `natural-japanese`、`yomiyasu`
-- 技術書や記事の原稿を執筆の規範に沿わせたい → `japanese-tech-writing`
-- 英文の校正
+英文の校正には使わない。
 
 ## 手順
 

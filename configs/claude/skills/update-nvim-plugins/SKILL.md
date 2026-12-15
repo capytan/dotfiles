@@ -1,25 +1,16 @@
 ---
 name: update-nvim-plugins
-description: LazyVim（lazy.nvim）のプラグインを、サプライチェーン侵害の事前確認（GitHub への push から 7 日の見送り、差分の危険箇所、作者と merge した人、advisory と報道）を挟んでから更新する。候補を表にして承認を得てから、dotfiles の worktree で lazy-lock.json を書き換えて PR を出し、merge のあとに restore する。Mason の npm のツールも、同じ確認のあと承認を得て入れ替える。「nvim のプラグインを更新」「LazyVim を更新」「Lazy update して」「lazy-lock を更新」「Mason のツールを更新」等で発動する。uv・mise・Homebrew のツールには使わない（`update-local-tools` を使う）。
+description: LazyVim（lazy.nvim）のプラグインを、サプライチェーン侵害の事前確認（GitHub への push から 7 日の見送り、差分の危険箇所、作者と merge した人、advisory と報道）を挟んでから更新する。候補を表にして承認を得てから、dotfiles の worktree で lazy-lock.json を書き換えて PR を出し、merge のあとに restore する。Mason の npm のツールも、同じ確認のあと承認を得て入れ替える。「nvim のプラグインを更新」「LazyVim を更新」「Lazy update して」「lazy-lock を更新」「Mason のツールを更新」「Mason のツールの脆弱性を消して」「プラグインを最新に」「`:Lazy` で更新が出ている」等で発動する。uv・mise・Homebrew のツールには使わない（`update-local-tools` を使う）。プロジェクトの依存（package.json、pyproject.toml など）の更新にも使わない。
 allowed-tools: Bash, Read, Edit, WebSearch, WebFetch, AskUserQuestion, Agent
 ---
 
 # Update Nvim Plugins — 侵害確認つきで LazyVim のプラグインを更新する
 
-## このスキルの目的
-
-`configs/nvim/lazy-lock.json` で固定しているプラグインを上げる前に、次を候補ごとに確かめる。
-
-- 上流の branch に push されてから 168 時間未満の commit を避ける（以下「7 日ルール」）
-- 差分の危険箇所（build のフック、外部の実行、ダウンロード、難読化、バイナリ）を見る
-- 初めての作者の commit と、それを merge した人を見る
-- repo が archived や移管されていないか、候補が上流の正規の branch に載っているかを見る
-- advisory と報道を調べる。Mason で入れたツールは OSV と trivy で `MAL-` と脆弱性を見る
-
-結果を表で示し、承認を得たものだけ lock を書き換える。lock の変更は origin/main から切った dotfiles の worktree のブランチに commit し、PR にする。プラグインの入れ替えは、PR の merge のあとに `~/dotfiles` を pull してから行う。
-
 ## 守ること
 
+- 上流の branch に push されてから 168 時間未満の commit は、修正版の例外（前提の表）を除き見送る（以下「7 日ルール」）
+- 特定のプラグインだけを頼まれた場合も手順は同じ。対象をそのプラグインに絞って回す
+- 「Mason のツールを更新」「Mason のツールの脆弱性を消して」と頼まれたら、手順 1 の `cutoff`、手順 2-5、「Mason のツールの入れ替え」の節だけを回す（`references/plugin-checks.md` は冒頭の `cutoff` と 2-5 の節だけを読む）
 - 手順 1〜4 は読み取りだけ。承認の前にプラグインを入れ替えない。`:Lazy update`・`:Lazy sync`・`:Lazy` の画面の `U`・`S` を使わない（branch の先頭や最新の tag まで、確かめずに進む）
 - 入れ替えは、lock を書き換えてから `Lazy! restore` で行う。restore は lock の commit にだけ checkout する
 - 承認の範囲を広げない。承認後に候補が変わった（手順 1 をやり直した等）ら表を作り直す
@@ -28,18 +19,6 @@ allowed-tools: Bash, Read, Edit, WebSearch, WebFetch, AskUserQuestion, Agent
 - nvim を起動する前に、手順 1 の `MISSING` が空であること（手順 7 では、承認した `新規プラグイン` だけは出てよい）。spec を読み出したあとの起動（restore、`MasonInstall` など）では、spec にあって lock に無いプラグインも無いこと。起動時のインストール（前提の表）で、確かめていない commit が入るのを防ぐ
 - Mason のツールは、手順 1〜6 では確かめるだけで入れ替えない。入れ替えは「Mason のツールの入れ替え」の節で、表と承認を別に取ってから行う
 - Mason の npm のツールを入れ替えるときは `npm_config_min_release_age=7` を必ず付ける（`npm_config_min_release_age=7 npm config get min-release-age` が 7 を返さなければ止める）。事前に木を作るときは `--ignore-scripts` を付ける
-
-## When to Use This Skill
-
-発動する依頼:
-- 「nvim のプラグインを更新」「LazyVim を更新」「Lazy update して」「lazy-lock を更新」
-- 「`:Lazy` で更新が出ている」「プラグインを最新に」
-- 「Mason のツールを更新」「Mason のツールの脆弱性を消して」→ 手順 1 の `cutoff`、手順 2-5、「Mason のツールの入れ替え」の節だけを回す（`references/plugin-checks.md` は冒頭の `cutoff` と 2-5 の節だけを読む）
-
-使わないケース:
-- uv・mise・Homebrew のツール → `update-local-tools`
-- プロジェクトの依存（package.json、pyproject.toml など）→ このスキルの対象外
-- 特定のプラグインだけを頼まれた場合も手順は同じ。対象をそのプラグインに絞って回す
 
 ## 前提（この環境の事実）
 

@@ -1,38 +1,20 @@
 ---
 name: update-local-tools
-description: uv・mise・Homebrew のローカルツールと gh の拡張（gh extension）と zeno.zsh を、サプライチェーン侵害の事前確認（公開から 7 日の見送り、advisory と報道、署名、差分コード）を挟んでから更新する。候補を表にして承認を得てから実行する。「ツール更新して」「ローカルツールを更新」「brew/mise/uv を更新」「brew upgrade して」「mise を最新に」「uv self update して」「gh extension を更新」「gh の拡張を更新」「zeno を更新」等で発動する。プロジェクトの依存（package.json、pyproject.toml、Gemfile など）の更新には使わない。
+description: uv・mise・Homebrew のローカルツールと gh の拡張（gh extension）と zeno.zsh を、サプライチェーン侵害の事前確認（公開から 7 日の見送り、advisory と報道、署名、差分コード）を挟んでから更新する。候補を表にして承認を得てから実行する。「ツール更新して」「ローカルツールを更新」「brew/mise/uv を更新」「brew upgrade して」「mise を最新に」「uv self update して」「uv tool を直して」「gh extension を更新」「gh の拡張を更新」「zeno を更新」等で発動する。プロジェクトの依存（package.json、pyproject.toml、Gemfile など）の更新には使わない。
 allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion, Agent
 ---
 
 # Update Local Tools — 侵害確認つきでローカルツールを更新する
 
-## このスキルの目的
-
-uv・mise・Homebrew で入れたツールと gh の拡張と zeno.zsh を更新する前に、次の 4 つを候補ごとに確かめる。
-
-- 公開直後の版を避ける（公開から 168 時間未満は見送り。以下「7 日ルール」）
-- 侵害報道と advisory を調べる
-- 署名・attestation・checksum を検証する
-- 差分コードの危険箇所を見る
-
-結果を表で示し、承認を得たものだけ更新する。記録は会話に表を出すだけで、ファイルには残さない。
-
 ## 守ること
 
+- 公開から 168 時間未満の版は、修正版の例外（前提の表）を除き見送る（以下「7 日ルール」）
+- 記録は会話に表を出すだけで、ファイルには残さない
+- 特定ツール 1 つだけの更新を頼まれた場合も手順は同じ。対象をそのツールに絞って回す
 - 手順 1〜3 は読み取りだけ。承認の前に更新系コマンド（`uv self update`、`uv tool install/upgrade`、`mise self-update`、`mise use`、`mise upgrade`、`brew upgrade`、`gh extension install/upgrade`、拡張のディレクトリの `mv`、zeno.zsh の `git checkout`）を実行しない
 - 承認の範囲を広げない。承認後に版が変わった（`brew update` をやり直した等）ら表を作り直す
 - 落とした成果物は検証だけに使い、実行しない
 - `~/dotfiles` の本体のブランチを切り替えず（main のまま）、本体で commit しない。mise config と `install.sh` の変更は、origin/main から切った worktree のブランチに commit し、PR にする。merge はしない
-
-## When to Use This Skill
-
-発動する依頼:
-- 「ツール更新して」「ローカルツールを更新」「brew/mise/uv を更新」
-- 「brew upgrade して」「mise を最新に」「uv self update して」「uv tool を直して」「gh extension を更新」「zeno を更新」
-
-使わないケース:
-- プロジェクトの依存更新（`npm update`、`uv lock --upgrade`、`bundle update` など）→ このスキルの対象外
-- 特定ツール 1 つだけの更新を頼まれた場合も手順は同じ。対象をそのツールに絞って回す
 
 ## 前提（この環境の事実）
 
