@@ -6,7 +6,7 @@ allowed-tools: Bash, Read, AskUserQuestion
 
 # Clear Rebuildable Caches — 使っていない、作り直せるキャッシュを消す
 
-記録は会話に表を出すだけで、ファイルには残さない。
+候補の表と結果は会話に出すだけで、ファイルには残さない。
 
 - 「docker の容量を減らして」「uv のキャッシュを消して」など対象を 1 つに絞った依頼も、手順は同じで対象をそれに絞る
 - 不要になった git の branch や worktree の片付けは対象外（`.terraform` だけは対象）。写真・動画・ダウンロードなど、持ち主のファイルの整理も対象外

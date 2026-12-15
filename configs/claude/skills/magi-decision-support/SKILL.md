@@ -6,7 +6,7 @@ allowed-tools: Agent, AskUserQuestion
 
 # MAGI - Consensus-Based Decision Support System
 
-Each run starts three subagents. Answer inline instead when the question is settled by the code, project conventions, or a single perspective.
+Each run starts three subagents, so use MAGI only when the user asks for it or for a multi-perspective verdict, or must choose between concrete named options whose trade-offs span technical, team, and cost concerns. Answer inline instead when the question is settled by the code, project conventions, or a single perspective.
 
 ## The Three Perspectives
 
@@ -18,7 +18,7 @@ Each run starts three subagents. Answer inline instead when the question is sett
 
 ## How to Invoke
 
-Invoke this skill (`/magi-decision-support`) or describe a decision that fits the description:
+Invoke this skill (`/magi-decision-support`) or describe a decision between concrete named options:
 
 ```
 Should we normalize this database table or keep it denormalized? Is this the right architectural approach?

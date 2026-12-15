@@ -1,6 +1,6 @@
 ---
 name: update-nvim-plugins
-description: LazyVim（lazy.nvim）のプラグインを、サプライチェーン侵害の事前確認（GitHub への push から 7 日の見送り、差分の危険箇所、作者と merge した人、advisory と報道）を挟んでから更新する。候補を表にして承認を得てから、dotfiles の worktree で lazy-lock.json を書き換えて PR を出し、merge のあとに restore する。Mason の npm のツールも、同じ確認のあと承認を得て入れ替える。「nvim のプラグインを更新」「LazyVim を更新」「Lazy update して」「lazy-lock を更新」「Mason のツールを更新」等で発動する。uv・mise・Homebrew のツールには使わない（`update-local-tools` を使う）。
+description: LazyVim（lazy.nvim）のプラグインを、サプライチェーン侵害の事前確認（GitHub への push から 7 日の見送り、差分の危険箇所、作者と merge した人、advisory と報道）を挟んでから更新する。候補を表にして承認を得てから、dotfiles の worktree で lazy-lock.json を書き換えて PR を出し、merge のあとに restore する。Mason の npm のツールも、同じ確認のあと承認を得て入れ替える。「nvim のプラグインを更新」「LazyVim を更新」「Lazy update して」「lazy-lock を更新」「Mason のツールを更新」「Mason のツールの脆弱性を消して」「プラグインを最新に」「`:Lazy` で更新が出ている」等で発動する。uv・mise・Homebrew のツールには使わない（`update-local-tools` を使う）。プロジェクトの依存（package.json、pyproject.toml など）の更新にも使わない。
 allowed-tools: Bash, Read, Edit, WebSearch, WebFetch, AskUserQuestion, Agent
 ---
 
@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, Edit, WebSearch, WebFetch, AskUserQuestion, Agent
 
 ## 守ること
 
-- 上流の branch に push されてから 168 時間未満の commit は見送る（以下「7 日ルール」）
+- 上流の branch に push されてから 168 時間未満の commit は、修正版の例外（前提の表）を除き見送る（以下「7 日ルール」）
 - 特定のプラグインだけを頼まれた場合も手順は同じ。対象をそのプラグインに絞って回す
 - 「Mason のツールを更新」「Mason のツールの脆弱性を消して」と頼まれたら、手順 1 の `cutoff`、手順 2-5、「Mason のツールの入れ替え」の節だけを回す（`references/plugin-checks.md` は冒頭の `cutoff` と 2-5 の節だけを読む）
 - 手順 1〜4 は読み取りだけ。承認の前にプラグインを入れ替えない。`:Lazy update`・`:Lazy sync`・`:Lazy` の画面の `U`・`S` を使わない（branch の先頭や最新の tag まで、確かめずに進む）

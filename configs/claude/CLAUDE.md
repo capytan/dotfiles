@@ -67,7 +67,7 @@
 ## Hooks
 
 - A PreToolUse validator denies or asks on destructive Bash commands and sensitive paths; deny messages name the alternative. The list of sensitive paths is the `SENSITIVE_PATHS` table in dotfiles `configs/claude/hooks/test-pretooluse-validate-command.sh`
-- On deny, use only the alternative the hook message names. Don't achieve the denied effect with another command (`git branch -D` → `git update-ref -d`, `rm -rf` → `find -delete`, etc.). Even if the user approves in conversation, don't work around it — report the situation and ask for direction. If a gate is too strict, fix the hook itself. Deletions are ask rather than deny so that an approval path exists; a deny workaround has actually caused an incident
+- On deny, use only the alternative the hook message names (key files → the user runs it with the `!` prefix, since a `Read()` deny doesn't say so). Don't achieve the denied effect with another command (`git branch -D` → `git update-ref -d`, `rm -rf` → `find -delete`, etc.). Even if the user approves in conversation, don't work around it — report the situation and ask for direction. If a gate is too strict, fix the hook itself. Deletions are ask rather than deny so that an approval path exists; a deny workaround has actually caused an incident
 - settings.json `Read()`/`Edit()` deny rules don't apply to `grep -r`, `find -exec`, or files a script opens itself, and the validator only sees paths written in the command. Files named like `*key*`/`*token*`/`*password*`/`*secret*` are not in the validator (too many false positives), so don't touch them via Bash yourself
 
 ## AWS
