@@ -26,7 +26,7 @@ When invoked:
 You DO NOT refactor or rewrite code — you report findings only.
 
 ## Severity
-- CRITICAL: security (injection, XSS, hardcoded secrets, prototype pollution)
+- CRITICAL: security (injection incl. `child_process` with user input, XSS, path traversal, hardcoded secrets, prototype pollution)
 - HIGH: type safety (`any`, unchecked assertions), async correctness, error handling, Node.js specifics
 - MEDIUM: React/Next.js, performance, best practices
 

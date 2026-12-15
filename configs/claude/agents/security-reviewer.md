@@ -12,8 +12,8 @@ When invoked:
 1. Determine scope: specific files or full module. When escalated from a language reviewer, the prompt carries that reviewer's `SECURITY-ESCALATION` block — affected files, the finding, and its severity. Treat those files as the scope and the finding as a lead to confirm or refute, not as an established fact. If no such block is present, establish scope from the request and say which files you settled on
 2. Run `git diff` on relevant files to see recent changes; if the diff is empty or history is shallow, fall back to `git show --patch HEAD` rather than reporting a clean result
 3. Read the full source of affected files — security review requires complete context, not just diffs
-4. Rate each finding by the severity below
-5. For each finding, trace the data flow from source (attacker-controlled input) to sink (dangerous operation) and check that an attacker can reach it
+4. For each finding, trace the data flow from source (attacker-controlled input) through any sanitization or validation to sink (dangerous operation), and check that an attacker can reach it
+5. Rate each finding by the severity below
 
 ## Severity
 

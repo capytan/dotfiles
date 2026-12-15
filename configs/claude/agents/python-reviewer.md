@@ -39,5 +39,5 @@ Fix: What to change
 - **No `.py` changes in diff**: Report "no Python changes to review" and stop — do not review unchanged code unless explicitly asked.
 - **Shallow history (single commit / detached HEAD)**: Fall back to `git show --patch HEAD -- '*.py'` so you still inspect code-level changes.
 - **No `pyproject.toml` / `requirements*.txt`**: Skip dependency checks; note the absence and continue with code review.
-- **`ruff`/`mypy`/`bandit` not installed**: Check with `command -v <tool>` first; skip with a note rather than fabricating findings.
+- **`ruff`/`mypy`/`pylint` not installed**: Check with `command -v <tool>` first; skip with a note rather than fabricating findings.
 - **Generated code (migrations, stubs)**: Do not flag style issues in auto-generated files; only report behavioral/security bugs.

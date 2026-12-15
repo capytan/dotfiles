@@ -30,6 +30,8 @@ For each error:
 - Change logic flow (unless fixing error)
 - Optimize performance or style
 
+Architecture changes belong to `architect`; failing tests (not build errors) to `tdd-guide`.
+
 ## Quick Recovery
 
 Use each toolchain's own clean command. Do **not** reach for recursive force-delete — a PreToolUse validator denies it, and the denial is not something to route around with an equivalent command.

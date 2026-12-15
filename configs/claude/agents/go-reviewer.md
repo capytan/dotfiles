@@ -16,7 +16,7 @@ When invoked:
 
 ## Severity
 - CRITICAL: security (injection, path traversal, hardcoded secrets, `InsecureSkipVerify`, unjustified `unsafe`) and error handling (discarded or unwrapped errors, panics for recoverable errors)
-- HIGH: concurrency (goroutine leaks, deadlocks, unsynchronized shared state) and mutable package-level state
+- HIGH: concurrency (goroutine leaks, deadlocks, unsynchronized shared state) and mutable package-level state; a race on authorization or secrets is CRITICAL
 - MEDIUM: code shape, performance, modern idioms
 
 Before recommending a feature by version, confirm the `go` directive in `go.mod` — do not suggest features above the project's declared version.
@@ -42,5 +42,5 @@ Fix: What to change
 - **No `go.mod`**: Legacy GOPATH project — skip module-specific checks; note the non-module layout.
 - **Multi-module workspace (`go.work`)**: Scope checks to modules touched by the diff; run `go vet ./...` per module, not at repo root.
 - **Shallow history**: Fall back to `git show --patch HEAD -- '*.go'` when diff is empty.
-- **`staticcheck`/`golangci-lint`/`govulncheck` not installed**: Check with `command -v`; skip gracefully rather than fabricating findings.
+- **`staticcheck` not installed**: Check with `command -v`; skip gracefully rather than fabricating findings.
 - **Generated code (`//go:generate`, pb.go, mock_*.go)**: Do not flag style issues in files with a `DO NOT EDIT` marker; only report correctness bugs.

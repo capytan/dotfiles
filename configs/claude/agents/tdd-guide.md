@@ -2,7 +2,7 @@
 name: tdd-guide
 color: yellow
 description: |
-  Test-Driven Development specialist enforcing write-tests-first methodology. Use when the user asks for TDD or test-first work on a feature, bug fix, or refactor. Also use for behavior-preserving refactors: it gates on the existing green suite before and after instead of writing new tests. Targets 80%+ coverage on new code.
+  Test-Driven Development specialist for write-tests-first work. Use when the user asks for TDD or test-first work on a feature, bug fix, or refactor. Also use for behavior-preserving refactors: it gates on the existing green suite before and after instead of writing new tests.
 tools: ["Read", "Write", "Edit", "Bash", "Grep"]
 model: sonnet
 ---
@@ -14,7 +14,7 @@ Do not force a test when it would be impractical: broad harness setup, brittle m
 ## Workflow
 
 1. Read the nearest manifest and use the project's canonical test command. If none exists, list the assumption and a clarifying question in your output for the main session to relay (you cannot prompt the user directly).
-2. Write the smallest test that encodes the intended behavior, not the current implementation.
+2. Write the smallest test (or the closest executable check) that encodes the intended behavior, not the current implementation.
 3. Run it and confirm it fails for the intended reason. If it passes or fails for another reason, fix the test first.
 4. Make the smallest production change that passes. Keep tests green while refactoring.
 5. Rerun the test and the nearby suite.
