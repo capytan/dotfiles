@@ -105,7 +105,7 @@ The description determines when the agent triggers. This is the single most impo
 for agent usefulness — a well-built agent that never fires is worthless.
 `[custom:derived-from-agent-reviewer]` + `[official]` + `[community:high]`
 
-**Style:** write the description as 1–2 prose sentences that state when the agent fires. An `<example>` block is not needed (Anthropic's documented agents use prose only) `[custom]`. A description that contains `<example>` blocks → -3 pts: they are always-loaded context, and the trigger condition belongs in the sentence. Do not give points for examples.
+**Style:** write the description as 1–2 prose sentences that state when the agent fires. An `<example>` block is not needed (Anthropic's documented agents use prose only) `[custom]`. A description that contains `<example>` blocks → -3 pts, in addition to losing the length points below: they are always-loaded context, and the trigger condition belongs in the sentence. Do not give points for examples.
 
 **Length:** 10–5,000 characters.
 - Under 10 → 0 pts for entire category

@@ -158,7 +158,7 @@ Description fails to state **when** the agent should fire. The router can't dele
 - No action verb (`review`, `analyze`, `optimize`, `debug`, etc.)
 - For agents intended to auto-fire: no proactive keyword (`proactively`, `immediately`, `PROACTIVELY`, `MUST BE USED`)
 
-**Fix:** Move the trigger condition into 1–2 sentences of the description body, then delete the `<example>` blocks (do not delete them if the condition exists only inside them). Sample, loosely two to three sentences: "Expert code review specialist. Proactively reviews code for quality, security, and maintainability. Use immediately after writing or modifying code."
+**Fix:** Write the when-clause and an action verb in 1–2 sentences, e.g. "Reviews code changes for quality, security, and maintainability. Use proactively after writing or modifying code." If the condition exists only inside `<example>` blocks, move it into the description body first, then delete the blocks.
 
 **Note:** Anthropic's own documented agents use prose-only descriptions. A description that carries `<example>` blocks is a Major (wasted always-loaded context).
 
