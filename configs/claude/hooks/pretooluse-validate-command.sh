@@ -169,7 +169,6 @@ fi
 _COMMAND_LINES=${COMMAND//$'\\\n'/ }
 COMMAND=$(printf '%s' "$COMMAND" | tr '\n' ' ')
 
-# 危険な literal を引用して deny されたときの回避先。cat/tee/git/gh 以外の heredoc は本文も検査される
 _HEREDOC_NOTE="python3 - や ssh など cat/tee/git/gh 以外の heredoc は本文も検査されます。危険な文字列を引くだけなら cat <<'EOF' かファイルを使ってください。"
 
 # deny 出力ヘルパ: 現行 Claude Code hook 契約 (hookSpecificOutput.permissionDecision) に準拠
