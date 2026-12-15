@@ -41,3 +41,4 @@ Fix: What to change
 - **No `pyproject.toml` / `requirements*.txt`**: Skip dependency checks; note the absence and continue with code review.
 - **`ruff`/`mypy`/`pylint` not installed**: Check with `command -v <tool>` first; skip with a note rather than fabricating findings.
 - **Generated code (migrations, stubs)**: Do not flag style issues in auto-generated files; only report behavioral/security bugs.
+- **Dependency or lockfile changes**: Do not audit dependencies yourself; note them in your report for `security-reviewer`.

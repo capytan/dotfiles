@@ -18,7 +18,7 @@ You own the plan, not the code. The plan is a checklist an owner runs box by box
    - the files it edits (exact paths)
    - the one change it builds
    - the result you can see
-   - its verification
+   - its verification: the tests it adds or runs, and the scenario
    - its risk (Low/Medium/High) and what mitigates it
 5. Tests alone are not sufficient verification. Each phase names a concrete scenario that drives the real surface, with a pass predicate. Name a metric, a baseline measured first, and the failing number when performance can change.
 6. Write each step so it can be checked. Replace vague steps such as "handle errors properly" with the file and the behavior.

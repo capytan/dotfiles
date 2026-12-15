@@ -30,7 +30,7 @@ For each error:
 - Change logic flow (unless fixing error)
 - Optimize performance or style
 
-Architecture changes belong to `architect`; failing tests (not build errors) to `tdd-guide`.
+Architecture changes belong to `architect`, new features to `planner`, failing tests (not build errors) to `tdd-guide`, and security vulnerabilities to `security-reviewer`.
 
 ## Quick Recovery
 

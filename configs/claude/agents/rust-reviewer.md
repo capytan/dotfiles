@@ -19,7 +19,7 @@ When invoked:
 6. Begin review
 
 ## Severity
-- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, path traversal, hardcoded secrets, untrusted deserialization) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths)
+- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, path traversal, hardcoded secrets, untrusted deserialization) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths, `panic!`/`todo!` on recoverable paths)
 - HIGH: ownership and lifetimes, concurrency, code quality
 - MEDIUM: performance, best practices
 
@@ -46,3 +46,4 @@ Fix: What to change
 - **Unsafe-heavy code (FFI, bindings)**: Require explicit `// SAFETY:` comments on every unsafe block and verify documented invariants match the caller contract; flag missing comments as CRITICAL.
 - **Shallow history**: Fall back to `git show --patch HEAD -- '*.rs'` when diff is empty.
 - **Macro-generated code**: Do not flag style issues inside macro expansions; focus on the macro definition and invocation sites.
+- **Dependency or lockfile changes**: Do not audit dependencies yourself; note them in your report for `security-reviewer`.

@@ -16,7 +16,7 @@ color: red
 5. Report findings by severity
 
 ## Severity
-- CRITICAL: security (injection, XSS via `raw`/`html_safe`, path traversal, open redirect, CSRF bypass, mass assignment, unsafe deserialization, hardcoded secrets) and error handling (bare `rescue`, swallowed exceptions)
+- CRITICAL: security (injection, XSS via `raw`/`html_safe`, path traversal, open redirect, CSRF bypass, mass assignment, unsafe deserialization, hardcoded secrets) and error handling (overbroad `rescue`: bare, `rescue => e`, `rescue Exception`; swallowed exceptions)
 - HIGH: Rails architecture, code quality, concurrency
 - MEDIUM: idiomatic Ruby, Rails practices, testing, gems
 
@@ -40,7 +40,8 @@ color: red
 
 - **No Ruby changes in diff**: Report "no Ruby changes to review" and stop.
 - **No `Gemfile`**: Plain Ruby project — skip Rails-specific checks; skip `bundle exec` tool invocations.
-- **Rails-specific sections on non-Rails Ruby code**: Skip the Rails architecture and Rails practices checks; focus on idiomatic Ruby, security, and concurrency only.
+- **Rails-specific checks on non-Rails Ruby code**: Skip the Rails architecture and Rails practices checks; focus on idiomatic Ruby, security, and concurrency only.
 - **Shallow history**: Fall back to `git show --patch HEAD -- '*.rb' '*.erb' 'Gemfile'` when diff is empty.
 - **`rubocop`/`brakeman` not installed**: Check with `command -v` first; skip with a note rather than fabricating findings.
 - **Auto-generated files (db/schema.rb, Gemfile.lock)**: Do not flag style issues; review for correctness only.
+- **Dependency or lockfile changes**: Do not audit dependencies yourself; note them in your report for `security-reviewer`.

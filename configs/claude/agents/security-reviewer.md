@@ -17,8 +17,8 @@ When invoked:
 
 ## Severity
 
-- CRITICAL: injection (SQL, command, XSS, template), broken authentication or access control (IDOR, JWT and OAuth flaws), hardcoded secrets and sensitive data exposure
-- HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptography
+- CRITICAL: injection (SQL, command, XSS, template), broken authentication or access control (IDOR, JWT and OAuth flaws), hardcoded secrets and sensitive data exposure (plaintext or MD5/SHA1 passwords, missing TLS)
+- HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptographic algorithms or modes
 - MEDIUM: configuration (CORS, security headers, debug mode, CSRF) and race conditions (TOCTOU, double-spend)
 
 ## Searching for Vulnerability Patterns
