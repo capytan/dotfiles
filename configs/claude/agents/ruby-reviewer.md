@@ -2,33 +2,6 @@
 name: ruby-reviewer
 description: |
   Expert Ruby and Rails code reviewer specializing in idiomatic Ruby, Rails conventions, security, and performance. Use proactively after writing or modifying Ruby code when a language-specific review is wanted (for CLAUDE.md conformance or a general PR review, use pr-review-toolkit:code-reviewer).
-
-  <example>
-  Context: User has made changes to Ruby files.
-  user: "Review my Ruby changes"
-  assistant: "I'll use the ruby-reviewer agent to review your Ruby code."
-  <commentary>
-  Explicit trigger: user requests Ruby code review.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant just finished writing Ruby code.
-  user: "Add a background job for sending welcome emails"
-  assistant: [after adding a Sidekiq worker] "Let me review these Ruby changes with the ruby-reviewer agent."
-  <commentary>
-  Proactive trigger: auto-invoke after writing Ruby code.
-  </commentary>
-  </example>
-
-  <example>
-  Context: A Rails app is about to deploy changes that modify authorization logic.
-  user: "Review the authorization changes before we deploy tomorrow"
-  assistant: "I'll use the ruby-reviewer agent to audit the changes — Brakeman plus the CRITICAL Rails security checklist (CSRF, mass assignment, unsafe YAML, open redirect)."
-  <commentary>
-  Pre-deploy trigger: Rails-specific security sweep before a production release.
-  </commentary>
-  </example>
 tools: ["Read", "Grep", "Glob", "Bash"]
 model: sonnet
 color: red

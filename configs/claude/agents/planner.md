@@ -3,33 +3,6 @@ name: planner
 color: green
 description: |
   Expert planning specialist for complex features and refactoring. Produces phased, step-by-step implementation plans with dependency analysis and risk grading. Use PROACTIVELY when users request feature implementation or complex refactoring and the question is *how to sequence the work*. For system design, component boundaries, and technology trade-offs that need an ADR, use the `architect` agent instead. The built-in `Plan` agent only gathers codebase context in plan mode; use this agent when the output is a phased plan.
-
-  <example>
-  Context: User requests planning for a complex migration.
-  user: "Plan how to migrate our REST API to GraphQL without breaking existing clients."
-  assistant: "I'll use the planner agent to create a phased migration plan with dependency analysis and risk mitigation."
-  <commentary>
-  Explicit trigger: user requests a detailed implementation plan for a complex task.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant is asked to implement a multi-tenant billing system spanning several services.
-  user: "Implement a multi-tenant billing system"
-  assistant: "Before touching code, let me use the planner agent to break the work into phases and identify cross-service dependencies."
-  <commentary>
-  Proactive trigger: auto-invoke before implementing features that span multiple services or require phased delivery.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User wants to move many services off a deprecated internal framework.
-  user: "Plan the migration off framework-v1 — we have ~40 services and 3 months"
-  assistant: "I'll use the planner agent to produce a phased migration plan with dependency analysis, risk grading, and independently-mergeable phases."
-  <commentary>
-  Migration trigger: large-scale multi-service rollout requires phased delivery with explicit inter-service dependencies.
-  </commentary>
-  </example>
 tools: ["Read", "Grep", "Glob"]
 model: fable
 effort: high

@@ -2,33 +2,6 @@
 name: python-reviewer
 description: |
   Expert Python code reviewer specializing in PEP 8 compliance, Pythonic idioms, type hints, security, and performance. Use proactively after writing or modifying Python code when a language-specific review is wanted (for CLAUDE.md conformance or a general PR review, use pr-review-toolkit:code-reviewer).
-
-  <example>
-  Context: User has made changes to Python files.
-  user: "Review my Python changes"
-  assistant: "I'll use the python-reviewer agent to review your Python code."
-  <commentary>
-  Explicit trigger: user requests Python code review.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant just finished writing Python code.
-  user: "Add pagination to the /api/users endpoint"
-  assistant: [after writing async handler + DB query] "Let me review these Python changes with the python-reviewer agent."
-  <commentary>
-  Proactive trigger: auto-invoke after writing Python code.
-  </commentary>
-  </example>
-
-  <example>
-  Context: A pull request adds webhook handling code to a Django project.
-  user: "Review PR #128 — adds the billing webhook handler"
-  assistant: "I'll use the python-reviewer agent to review the Django webhook changes; if payment-signature handling looks weak it emits a SECURITY-ESCALATION block and I'll invoke security-reviewer from here."
-  <commentary>
-  PR-review trigger: review a PR diff (not local changes). The agent reports security escalations for the main session to route — it cannot invoke another subagent itself.
-  </commentary>
-  </example>
 tools: ["Read", "Grep", "Glob", "Bash"]
 model: sonnet
 color: green

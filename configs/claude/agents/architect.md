@@ -3,33 +3,6 @@ name: architect
 color: blue
 description: |
   Software architecture specialist for system design, scalability, and technical decision-making. Decides component boundaries and technology trade-offs, and documents them as ADRs. Use PROACTIVELY when planning new features or refactoring large systems and the question is *what to build and why*. For breaking already-decided work into ordered, phased delivery steps, use the `planner` agent instead. The built-in `Plan` agent only gathers codebase context in plan mode; use this agent when a design decision needs an ADR.
-
-  <example>
-  Context: User needs to design a new system component.
-  user: "Design the architecture for a plugin system that supports hot-reloading and dependency injection."
-  assistant: "I'll use the architect agent to analyze requirements, propose component boundaries, and document trade-offs in an ADR."
-  <commentary>
-  Explicit trigger: user requests architectural design for a new system.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant is about to implement a complex feature spanning multiple services.
-  user: "Add a real-time collaboration feature to our app"
-  assistant: "Before implementation, let me use the architect agent to evaluate WebSocket vs SSE and design the event model."
-  <commentary>
-  Proactive trigger: auto-invoke before implementing features with significant architectural impact.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User asks for help choosing a variable name inside an existing service.
-  user: "Should I call this `userCount` or `totalUsers`?"
-  assistant: "This is an implementation-level decision, not an architectural one — no architect agent needed. I'll suggest a name inline based on nearby conventions."
-  <commentary>
-  Decline trigger: routine naming/implementation choices do not warrant ADR-level analysis; the agent's Decline mode exists to route these away.
-  </commentary>
-  </example>
 tools: ["Read", "Grep", "Glob"]
 model: fable
 effort: high

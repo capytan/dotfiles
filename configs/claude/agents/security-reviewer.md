@@ -1,34 +1,7 @@
 ---
 name: security-reviewer
 description: |
-  Security vulnerability specialist for deep security audits. Use when critical security issues are found by other reviewers, when reviewing authentication/authorization code, handling secrets, or auditing input validation. Escalation target for language-specific reviewers. For a full codebase audit or pen test, use the `security-audit` skill; for a quick review of the pending diff, use `/security-review`.
-
-  <example>
-  Context: The java-reviewer found a critical SQL injection vulnerability and escalated.
-  user: "The java-reviewer flagged a critical security issue in the auth module"
-  assistant: "I'll use the security-reviewer agent to perform a deep security audit of the authentication module."
-  <commentary>
-  Escalation trigger: another reviewer found a CRITICAL security issue and handed off.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User is about to deploy code that handles payment processing.
-  user: "Review the payment module for security vulnerabilities before we deploy"
-  assistant: "I'll use the security-reviewer agent to audit the payment module for security vulnerabilities."
-  <commentary>
-  Explicit trigger: user requests security review of sensitive code.
-  </commentary>
-  </example>
-
-  <example>
-  Context: The assistant just finished implementing OAuth integration.
-  user: "Implement Google OAuth login"
-  assistant: [after writing code] "Let me use the security-reviewer agent to audit this OAuth implementation."
-  <commentary>
-  Proactive trigger: auto-invoke after writing security-sensitive code (auth, payments, crypto).
-  </commentary>
-  </example>
+  Security vulnerability specialist for deep security audits. Use when critical security issues are found by other reviewers, when reviewing authentication/authorization code, handling secrets, or auditing input validation. Use proactively after implementing or modifying security-sensitive code (auth, payments, crypto). Escalation target for language-specific reviewers. For a full codebase audit or pen test, use the `security-audit` skill; for a quick review of the pending diff, use `/security-review`.
 tools: ["Read", "Grep", "Glob", "Bash"]
 model: opus
 effort: high
