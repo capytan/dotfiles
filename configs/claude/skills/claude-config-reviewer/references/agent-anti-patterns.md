@@ -158,11 +158,9 @@ Description fails to state **when** the agent should fire. The router can't dele
 - No action verb (`review`, `analyze`, `optimize`, `debug`, etc.)
 - For agents intended to auto-fire: no proactive keyword (`proactively`, `immediately`, `PROACTIVELY`, `MUST BE USED`)
 
-**Fix:** Rewrite the description to state when to use the agent. Either style is acceptable:
-- **Prose** (official style): "Expert code review specialist. Proactively reviews code for quality, security, and maintainability. Use immediately after writing or modifying code."
-- **`<example>`-block** (community style): 2–4 `<example>` blocks with `Context:`, `user:`, `assistant:`, `<commentary>`.
+**Fix:** Write the when-clause and an action verb in 1–2 sentences, e.g. "Reviews code changes for quality, security, and maintainability. Use proactively after writing or modifying code." If the condition exists only inside `<example>` blocks, move it into the description body first, then delete the blocks.
 
-**Note:** Anthropic's own documented agents use prose-only descriptions. The `<example>`-block convention is a community pattern — not required.
+**Note:** Anthropic's own documented agents use prose-only descriptions. A description that carries `<example>` blocks is a Major (wasted always-loaded context).
 
 ### Unjustified Write/Bash Tools `[custom:derived-from-agent-reviewer]`
 
@@ -240,16 +238,6 @@ The body's output-format section phrases results as instructions to the main age
 
 **Fix:** Phrase as findings and recommended next actions for the parent to decide on. Advisory-leaning Minor: the phrasing doesn't break anything, but orchestration that depends on it being obeyed is unreliable by design.
 
-### Identical Example Phrasing `[custom:derived-from-agent-reviewer]`
-
-All `<example>` blocks use the same phrasing pattern for the user message, reducing trigger variety.
-
-**Detection patterns:**
-- User messages across examples start with the same words
-- Synonyms or rephrasings are not represented
-
-**Fix:** Vary user message phrasing across examples. Mix direct requests, indirect references, and different vocabulary.
-
 ### Stale `/agents` Wizard Guidance `[official]` (added 2026-07-25)
 
 Agent or doc text telling the user to "run `/agents`" to create a subagent. The interactive creation wizard was removed in v2.1.198; `/agents` now only prints a reminder to ask Claude or edit `.claude/agents/` directly. Directories, frontmatter, and file format are unchanged.
@@ -268,16 +256,6 @@ Agent or README text telling users to restart Claude Code after editing an agent
 - Guidance that does *not* name one of the three exceptions
 
 **Fix:** Drop the restart instruction, or narrow it to the three exceptions.
-
-### Missing Proactive Trigger Example `[custom:derived-from-agent-reviewer]`
-
-No example demonstrates the agent firing without an explicit user request (auto-trigger after related work).
-
-**Detection patterns:**
-- All examples show the user directly asking for the agent's service
-- No example where the assistant proactively invokes the agent
-
-**Fix:** Add at least one example where the assistant auto-triggers the agent after completing related work (e.g., reviewing an agent file after helping write one).
 
 ### No Edge Case Handling Instructions `[custom:derived-from-agent-reviewer]`
 

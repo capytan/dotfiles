@@ -232,7 +232,7 @@ Move absolute rules to hooks instead of relying on CLAUDE.md compliance.
 
 **Caveats:**
 - Hooks are configured in `.claude/settings.json`, not CLAUDE.md
-- Keep CLAUDE.md guidance as documentation alongside the hook for context
+- Once the hook is verified to fail on a real violation, delete the CLAUDE.md sentences it enforces (same scope, same deny/ask behavior); keep what it cannot express (what to do after a deny, the reason)
 
 ---
 
