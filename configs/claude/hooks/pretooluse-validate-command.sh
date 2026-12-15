@@ -169,6 +169,9 @@ fi
 _COMMAND_LINES=${COMMAND//$'\\\n'/ }
 COMMAND=$(printf '%s' "$COMMAND" | tr '\n' ' ')
 
+# 危険な literal を引用して deny されたときの回避先。cat/tee/git/gh 以外の heredoc は本文も検査される
+_HEREDOC_NOTE="python3 - や ssh など cat/tee/git/gh 以外の heredoc は本文も検査されます。危険な文字列を引くだけなら cat <<'EOF' かファイルを使ってください。"
+
 # deny 出力ヘルパ: 現行 Claude Code hook 契約 (hookSpecificOutput.permissionDecision) に準拠
 deny() {
   jq -n --arg reason "$1" '{
@@ -278,12 +281,12 @@ fi
 
 # 2. git reset --hard をブロック
 if echo "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\breset\b[^|;&`]*--hard\b'; then
-  deny "git reset --hard はコミットされていない変更を失います。代わりに git stash でスタッシュするか、バックアップブランチを作成してください。"
+  deny "git reset --hard はコミットされていない変更を失います。代わりに git stash でスタッシュするか、バックアップブランチを作成してください。${_HEREDOC_NOTE}"
 fi
 
 # 3. git clean -f をブロック
 if echo "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\bclean\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|--force\b)'; then
-  deny "git clean -f は追跡されていないファイルを削除します。先に git clean -n でプレビューしてから、ユーザーに確認を求めてください。"
+  deny "git clean -f は追跡されていないファイルを削除します。先に git clean -n でプレビューしてから、ユーザーに確認を求めてください。${_HEREDOC_NOTE}"
 fi
 
 # 4. 破壊的な削除を確認 (ask)
@@ -312,14 +315,14 @@ fi
 # 5. rm -rf をブロック (-rf, -fr, -R+f, --recursive + --force のあらゆる組み合わせ)
 # flag 位置 anchor 必須 (path 内の /var/log-f/ や data-r を flag と誤認しない)
 if echo "$COMMAND" | grep -qE '\brm\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\b|(^|[[:space:]])(-[rR]\b|--recursive\b)[^|;&`]*[[:space:]](-f\b|--force\b)|(^|[[:space:]])(-f\b|--force\b)[^|;&`]*[[:space:]](-[rR]\b|--recursive\b))'; then
-  deny "rm -rf は復元不可能なファイル削除です。個別ファイルを指定するか、ユーザーに明示的な確認を求めてください。"
+  deny "rm -rf は復元不可能なファイル削除です。個別ファイルを指定するか、ユーザーに明示的な確認を求めてください。${_HEREDOC_NOTE}"
 fi
 
 # 6. sed の in-place 編集をブロック
 # - `-i`, `-i.bak`, `-i ''`, `-iBAK` (GNU sed attached suffix), `--in-place` を網羅
 # - パイプ内の read-only 用途 (git log | sed ...) や `sed -n 1,5p` は許可
 if echo "$COMMAND" | grep -qE '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
-  deny "sed の in-place 編集 (-i / -iSUFFIX / --in-place) の代わりに Edit ツールを使用してください。read-only な用途 (sed -n, cmd | sed ...) は許可されています。"
+  deny "sed の in-place 編集 (-i / -iSUFFIX / --in-place) の代わりに Edit ツールを使用してください。read-only な用途 (sed -n, cmd | sed ...) は許可されています。${_HEREDOC_NOTE}"
 fi
 
 # 7. gawk の in-place 編集をブロック

@@ -352,7 +352,13 @@
     "security-audit": "name-only",
     "codebase-review": "name-only",
     "magi-decision-support": "name-only",
-    "yomiyasu": "name-only"
+    "yomiyasu": "name-only",
+    "ketchup": "name-only",
+    "reflect": "name-only",
+    "reframe": "name-only",
+    "sharpen": "name-only",
+    "correct": "name-only",
+    "create-verification-skill": "name-only"
   },
   "hooks": {
     "PreToolUse": [
