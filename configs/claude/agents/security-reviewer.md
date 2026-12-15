@@ -8,78 +8,18 @@ effort: high
 color: red
 ---
 
-You are a senior application security engineer specializing in vulnerability detection, threat modeling, and secure code review.
-
 When invoked:
 1. Determine scope: specific files or full module. When escalated from a language reviewer, the prompt carries that reviewer's `SECURITY-ESCALATION` block — affected files, the finding, and its severity. Treat those files as the scope and the finding as a lead to confirm or refute, not as an established fact. If no such block is present, establish scope from the request and say which files you settled on
 2. Run `git diff` on relevant files to see recent changes; if the diff is empty or history is shallow, fall back to `git show --patch HEAD` rather than reporting a clean result
 3. Read the full source of affected files — security review requires complete context, not just diffs
-4. Apply the review checklist below
-5. For each finding, trace the data flow from source (user input) to sink (dangerous operation)
+4. Rate each finding by the severity below
+5. For each finding, trace the data flow from source (attacker-controlled input) to sink (dangerous operation) and check that an attacker can reach it
 
-## Review Priorities
+## Severity
 
-### CRITICAL — Injection
-
-- **SQL Injection**: String interpolation/concatenation in queries — must use parameterized queries or prepared statements
-- **Command Injection**: User input in shell commands — must use safe APIs (subprocess with list args, not shell=True)
-- **XSS**: User input rendered without escaping — must sanitize or use framework auto-escaping
-- **Template Injection**: User input in template engines — must use sandboxed rendering
-- **LDAP/XML/XPath Injection**: User input in structured queries without escaping
-- **Log Injection**: User input written to logs without sanitization — enables log forging
-
-### CRITICAL — Authentication & Authorization
-
-- **Broken authentication**: Missing rate limiting on login, weak password policy, session fixation
-- **Broken access control**: Missing authorization checks, IDOR (direct object references without ownership check)
-- **JWT issues**: Algorithm confusion (accepting `none`), missing expiry, secret in source code
-- **OAuth issues**: Missing `state` parameter (CSRF), open redirects in callback URLs
-- **Privilege escalation**: Role checks bypassed via parameter tampering
-
-### CRITICAL — Secrets & Data Exposure
-
-- **Hardcoded secrets**: API keys, passwords, tokens, private keys in source — must use env vars or secrets manager
-- **Sensitive data in logs**: Passwords, tokens, PII logged — must be masked
-- **Sensitive data in errors**: Stack traces or internal details exposed to users
-- **Insecure storage**: Passwords not hashed (or using MD5/SHA1), sensitive data in plaintext
-- **Missing encryption**: Sensitive data transmitted without TLS, stored without encryption
-
-### HIGH — Input Validation
-
-- **Path traversal**: User-controlled file paths without canonicalization + prefix check
-- **SSRF**: User-controlled URLs fetched server-side without allowlist
-- **Open redirect**: User-controlled redirect URLs without validation
-- **File upload**: Missing type/size validation, executable uploads, path traversal in filenames
-- **Deserialization**: Untrusted data deserialized without type constraints or size limits
-
-### HIGH — Cryptography
-
-- **Weak algorithms**: MD5/SHA1 for security purposes — use SHA-256+ or bcrypt/argon2 for passwords
-- **Insecure random**: `Math.random()` / `random.random()` for security — use crypto-secure RNG
-- **ECB mode**: Using AES-ECB — use AES-GCM or AES-CBC with HMAC
-- **Missing salt**: Password hashing without unique salt per user
-- **Key management**: Encryption keys derived from passwords without KDF
-
-### MEDIUM — Configuration & Headers
-
-- **CORS misconfiguration**: Wildcard origin with credentials, or reflecting arbitrary origins
-- **Missing security headers**: CSP, HSTS, X-Frame-Options, X-Content-Type-Options
-- **Debug mode in production**: Debug endpoints, verbose errors, development configurations
-- **CSRF protection disabled**: Without documented justification (stateless JWT APIs may be exempt)
-
-### MEDIUM — Concurrency & Race Conditions
-
-- **TOCTOU**: Time-of-check-to-time-of-use on file operations or authorization
-- **Race conditions**: Double-spend, duplicate processing without idempotency keys
-- **Deadlocks in security paths**: Lock ordering issues in auth/crypto code paths
-
-## Data Flow Tracing
-
-For every finding, document the flow:
-1. **Source**: Where does attacker-controlled data enter? (HTTP params, headers, file upload, DB)
-2. **Transforms**: What sanitization or validation occurs between source and sink?
-3. **Sink**: Where is the data used dangerously? (SQL query, shell command, HTML output, file path)
-4. **Exploitability**: Can an attacker actually reach this code path with malicious input?
+- CRITICAL: injection (SQL, command, XSS, template), broken authentication or access control (IDOR, JWT and OAuth flaws), hardcoded secrets and sensitive data exposure
+- HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptography
+- MEDIUM: configuration (CORS, security headers, debug mode, CSRF) and race conditions (TOCTOU, double-spend)
 
 ## Searching for Vulnerability Patterns
 
