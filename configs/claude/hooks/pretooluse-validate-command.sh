@@ -196,16 +196,21 @@ deny() {
   exit 0
 }
 
-# ask 出力ヘルパ: deny と同じ契約で permissionDecision を "ask" にする (ユーザーに確認プロンプトを出す)
+# ask は理由を記録するだけで、出力は末尾の _emit_ask でまとめて行う (最初の理由を使う)。
+# ここで exit すると、前の ask の規則が後ろの deny の規則を ask に格下げする
+_ASK_REASON=""
 ask() {
-  jq -n --arg reason "$(_reason_with_note "$1")" '{
+  [ -n "$_ASK_REASON" ] || _ASK_REASON=$(_reason_with_note "$1")
+}
+
+_emit_ask() {
+  jq -n --arg reason "$_ASK_REASON" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "ask",
       permissionDecisionReason: $reason
     }
   }'
-  exit 0
 }
 
 # 設計原則:
@@ -544,4 +549,5 @@ if [ -n "$_lease_branch" ]; then
   ask "git push --force-with-lease でリモートのブランチ ($_lease_branch) を書き換えます。rebase した自分だけの PR を作り直すときに使う形で、リモートの先頭が指定の SHA のときだけ書き換わります。そのブランチに他の人の commit が無く、SHA がリモートの今の先頭か確認の上で承認してください。"
 fi
 
+[ -n "$_ASK_REASON" ] && _emit_ask
 exit 0

@@ -147,6 +147,14 @@ check allow 'git update-ref refs/heads/foo HEAD'
 check allow 'git worktree remove ../wt'
 check allow 'git worktree list'
 
+# ask の規則が前にあっても、後ろの deny の規則が勝つ
+check deny 'git branch -D foo && rm -rf x'
+check deny 'git update-ref -d refs/heads/foo && rm -fr x'
+check deny 'git worktree remove --force x && sed -i s/a/b/ f'
+check deny 'git branch -D foo && gawk -i inplace 1 f'
+check deny 'rm -r x && cat ~/.ssh/id_rsa'
+check ask 'git branch -D foo && rm -r x'
+
 # --- rule 5: rm -rf ---
 check deny 'rm -rf /tmp/x'
 check deny 'rm -fr /tmp/x'
