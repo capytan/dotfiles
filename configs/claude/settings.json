@@ -345,6 +345,13 @@
   "enabledMcpjsonServers": [],
   "skillOverrides": {
     "doubt-driven-development": "user-invocable-only",
+    "update-local-tools": "name-only",
+    "update-nvim-plugins": "name-only",
+    "clear-rebuildable-caches": "name-only",
+    "gemini-proofread-prompt": "name-only",
+    "security-audit": "name-only",
+    "codebase-review": "name-only",
+    "magi-decision-support": "name-only",
     "yomiyasu": "name-only"
   },
   "hooks": {
