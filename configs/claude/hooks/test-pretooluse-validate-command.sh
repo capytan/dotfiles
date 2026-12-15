@@ -172,6 +172,16 @@ check deny 'git branch -D foo && gawk -i inplace 1 f'
 check deny 'rm -r x && cat ~/.ssh/id_rsa'
 check ask 'git branch -D foo && rm -r x'
 
+# --- git diff --no-index は秘密のパスも読む ---
+check ask 'git diff --no-index ~/.aws/credentials /dev/null'
+check ask 'git diff --no-index /dev/null .env'
+check ask 'git diff --no-index /dev/null ~/.kube/config'
+check deny 'git diff --no-index /dev/null ~/.ssh/id_rsa'
+check allow 'git diff --no-index a.txt b.txt'
+check allow 'git diff main'
+check allow 'git diff HEAD~1 -- README.md'
+check allow 'git diff --stat origin/main...HEAD'
+
 # --- rule 5: rm -rf ---
 check deny 'rm -rf /tmp/x'
 check deny 'rm -fr /tmp/x'

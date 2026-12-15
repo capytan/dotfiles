@@ -377,8 +377,10 @@ fi
 # rules 8/9 事前 bypass: text-only コマンド (message/log/branch 内の literal は path ではない)
 # _is_inert_text を AND するのは、この bypass も「実行されないテキスト」を前提にしているため。
 # 無条件だと `echo "$(cat <秘密鍵>)"` が rules 8/9 を丸ごと飛ばして allow になる。
+# `git diff --no-index` は引数のパスを作業ツリーの外でも読むので、text-only として扱わない
 _skip_path_rules=0
-if _is_inert_text "$COMMAND" && echo "$COMMAND" | grep -qE '^[[:space:]]*(git[[:space:]]+(commit|log|branch|tag|checkout|switch|blame|shortlog|show|diff|remote|stash|rev-parse|cherry-pick)|echo|printf|history)\b'; then
+if _is_inert_text "$COMMAND" && echo "$COMMAND" | grep -qE '^[[:space:]]*(git[[:space:]]+(commit|log|branch|tag|checkout|switch|blame|shortlog|show|diff|remote|stash|rev-parse|cherry-pick)|echo|printf|history)\b' &&
+  ! echo "$COMMAND" | grep -qE '(^|[[:space:]])--no-index\b'; then
   _skip_path_rules=1
 fi
 # rules 8/9 事前 bypass: テンプレート / 公開鍵の suffix
