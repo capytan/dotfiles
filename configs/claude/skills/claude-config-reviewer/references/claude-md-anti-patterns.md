@@ -167,7 +167,7 @@ Hard rules that must be enforced 100% of the time placed in CLAUDE.md instead of
 > "You could've written either of these as a line in `CLAUDE.md` or in your prompt, and Claude would follow it nearly every time. But no matter how strongly you word it, whether Claude follows that line on a given turn is still Claude's call."
 > — https://code.claude.com/docs/en/best-practices, new "Deterministic and non-deterministic instructions" section (retrieved 2026-11-19) — corroborates both the flag (wording strength doesn't make a rule enforced) and the do-not-flag rule ("Almost every guideline has exceptions … Claude is usually better placed to make that call than a rule you wrote in advance"). Severity unchanged.
 
-**Fix:** Convert to a PreToolUse/PostToolUse hook (or a `permissions.deny` rule) in `.claude/settings.json`. Keep the guidance in CLAUDE.md as documentation but rely on hooks for enforcement. Keep the enforced set small: "If you ever find yourself at forty of them, most are probably preferences that Claude could have weighed on its own."
+**Fix:** Convert to a PreToolUse/PostToolUse hook (or a `permissions.deny` rule) in `.claude/settings.json`. Once the hook is verified to fail on a real violation, delete the sentences it enforces (same scope, same deny/ask behavior) and keep only what it cannot express (judgment such as what to do after a deny, and the reason). Keep the enforced set small: "If you ever find yourself at forty of them, most are probably preferences that Claude could have weighed on its own."
 
 ### Oversized On-Demand Instruction File `[official]` (added 2026-10-28)
 

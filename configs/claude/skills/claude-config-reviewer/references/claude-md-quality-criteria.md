@@ -62,7 +62,7 @@ Flag rules that should be hooks instead of CLAUDE.md instructions:
 - Formatting requirements — should be PostToolUse hooks
 - Security restrictions — should be enforced deterministically
 
-Each hook-convertible rule: -1 pt (max -5 pts). Note: keeping the guidance in CLAUDE.md as documentation alongside a hook is fine; the issue is relying solely on CLAUDE.md for enforcement.
+Each hook-convertible rule: -1 pt (max -5 pts). Note: delete the sentences a hook already enforces (same scope, same deny/ask behavior) once the hook is verified to fail on a real violation; do not leave duplicate prose beside it. Keep what the hook cannot express (judgment such as what to do after a deny, and the reason). The issue is relying solely on CLAUDE.md for enforcement.
 Now official (best-practices, retrieved 2026-10-28): "If something has to happen every time, make it a hook, a deny rule, or a managed setting. `CLAUDE.md` is for guidelines" — but "a hook is for a rule with *zero* exceptions, and `Prefer named exports` has plenty, so that one stays in `CLAUDE.md`." **Do not deduct** for preferences with legitimate exceptions; only zero-exception rules count.
 **Emphasis dilution (added 2026-09-04)** `[official]`
 Official best-practices now says: "If Claude keeps skipping one instruction, add emphasis such as 'IMPORTANT' to that line alone. If you emphasize many lines, none of them stands out." Widespread IMPORTANT/YOU MUST markers are scored under criterion F as the Minor anti-pattern **Emphasis Overuse** (see the catalog); do not additionally deduct here — this note exists so assessors don't treat heavy emphasis as an adherence *positive*.

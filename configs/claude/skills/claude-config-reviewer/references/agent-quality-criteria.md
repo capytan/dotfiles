@@ -105,14 +105,14 @@ The description determines when the agent triggers. This is the single most impo
 for agent usefulness — a well-built agent that never fires is worthless.
 `[custom:derived-from-agent-reviewer]` + `[official]` + `[community:high]`
 
-**Style:** write the description as 1–2 prose sentences that state when the agent fires. An `<example>` block is not needed (Anthropic's documented agents use prose only, and pstack's agent descriptions are one sentence). A description that contains `<example>` blocks → -3 pts: they are always-loaded context, and the trigger condition belongs in the sentence. Do not give points for examples.
+**Style:** write the description as 1–2 prose sentences that state when the agent fires. An `<example>` block is not needed (Anthropic's documented agents use prose only) `[custom]`. A description that contains `<example>` blocks → -3 pts: they are always-loaded context, and the trigger condition belongs in the sentence. Do not give points for examples.
 
 **Length:** 10–5,000 characters.
 - Under 10 → 0 pts for entire category
 - Over 5,000 → -3 pts
 - **Official backing for the over-length deduction (added 2026-09-04)** `[official]`: descriptions are always-loaded context; Claude Code warns at startup when the *combined* custom-subagent descriptions exceed 15,000 tokens, with official guidance to "Trim the `description` fields… and move detail into each subagent's system prompt, which only loads when that subagent runs" (retrieved 2026-09-04). For a pool review, note when many long descriptions together plausibly approach the budget.
 
-**Trigger language (both styles):**
+**Trigger language:**
 - Description includes a clear "when to use" clause (e.g., "Use proactively after…", "Use when…", "Use immediately after…") → required
 - Missing any trigger clause → -4 pts
 - Proactive trigger word (`proactively`, `immediately`, `PROACTIVELY`, `MUST BE USED`) present when auto-delegation is desired → +0 (expected)

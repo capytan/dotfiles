@@ -100,7 +100,7 @@ A related one-line heuristic from an editorial JA guide `[community:low]` (https
 
 Many agent collections (especially Japanese-speaking community outputs and `awesome-claude-code-*` forks) use an `<example>`-block pattern with `Context:`, `user:`, `assistant:`, `<commentary>` subsections inside the description. This convention comes from Anthropic's internal-style prompt engineering guidance but **does not appear in any current official example** on code.claude.com/docs/en/sub-agents (retrieved 2026-04-17).
 
-**Implication:** Do not ask for `<example>` blocks or give points for them. The trigger condition goes in 1–2 sentences of the description; flag `<example>` blocks as Minor (always-loaded context). `[custom]`
+**Implication:** Do not ask for `<example>` blocks or give points for them. The trigger condition goes in 1–2 sentences of the description; flag `<example>` blocks as Major (wasted always-loaded context). `[custom]`
 
 ---
 
