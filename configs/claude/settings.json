@@ -496,11 +496,17 @@
         "static.crates.io",
         "index.crates.io"
       ],
-      "allowLocalBinding": true
+      "allowLocalBinding": true,
+      "allowUnixSockets": [
+        "~/.config/herdr/herdr.sock",
+        "/tmp/cc-socks",
+        "/private/tmp/cc-socks"
+      ]
     },
     "filesystem": {
       "allowWrite": [
-        "~/Library/Caches/mise"
+        "~/Library/Caches/mise",
+        "~/.local/state/vault-harness"
       ]
     },
     "excludedCommands": [
@@ -511,7 +517,9 @@
       "npx *",
       "pnpm *",
       "yarn *",
-      "git push *"
+      "git push *",
+      "harness *",
+      "herdr *"
     ]
   },
   "spinnerVerbs": {
