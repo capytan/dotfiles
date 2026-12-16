@@ -507,6 +507,7 @@
       "allowWrite": [
         "~/Library/Caches/mise",
         "~/.local/state/vault-harness",
+        "~/.claude/review-watch",
         "~/dotfiles/.git"
       ]
     },

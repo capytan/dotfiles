@@ -1,7 +1,8 @@
 ## Communication
 
 - Keep code identifiers, commands, error messages, and paths in their original form
-- For technical terms, use the original term or the katakana form in common use (support → サポート, not 支え); don't force a native Japanese word, and use the original when the Japanese translation is ambiguous. This holds for all Japanese output, including briefs and drafts that other agents or PRs/issues will copy verbatim
+- For technical terms, use the original term or the katakana form in common use (support → サポート, not 支え); don't force a native Japanese word, and use the original when the Japanese translation is ambiguous (e.g. 版 → バージョン, 道具 → ツール, 封筒 → エンベロープ); don't use katakana that Japanese companies don't use either (ステークホルダー, etc.). This holds for all Japanese output, including briefs and drafts that other agents or PRs/issues will copy verbatim
+- In chat replies, write URLs as bare URLs on their own line, not in table cells or `[text](url)` (Ghostty detects links only in bare URLs)
 
 ## 文章の書き方
 
@@ -10,6 +11,9 @@
 - ユーザーが意思を持って行うことは能動態、システムが自動で行うことは受動態で書く
   - 例: 「利用者が金額を確定する」「確定すると、差分が記録される」
 - 体言止めは箇条書き以外で使わない
+- 「XではなくY」「Xではない。Yだ」のような否定対比を使わず、Y を直接書く。範囲の限定と、読み手が実際に持つ誤解を正すときは使ってよい
+- 太字を使わない。強調は見出し、箇条書き、語順で表す
+- 返答と人に渡す文面（Slack、PR のコメント）は、結論と次のアクションを先に書き、根拠と経緯は聞かれたら出す
 - 比喩的なビジネス表現を使わず、具体的に書く。何が重要なのか、何を変更するのかが明確に分かる表現にする
   - 使わない言葉: 「本丸」「肝」「目玉」「柱」
 - 一般的な業務文書で常用しない言葉は使わず、簡潔な言葉で書く
@@ -45,9 +49,13 @@
 - Skills with `metadata:` in their frontmatter are gh-managed; upstream is the source of truth and `gh skill update` overwrites them, so don't hand-edit them. Refresh with `gh skill update --all` (without `--all` it prompts for a source repo for each hand-crafted skill)
 - In `grilling` sessions (incl. `/grill-me`, `/grill-with-docs`), ask one question per `AskUserQuestion` call, with the recommended answer as the first option labeled "(Recommended)", and wait for the answer — overrides the skill's "ask the whole frontier in one round"
 - Don't use `git -C <path>` when cwd already matches — use plain `git <subcommand>` so existing permission rules match and Ask prompts don't fire. `-C` only when the target path genuinely differs from cwd (submodule, sibling repo, etc.)
+- sandbox's excludedCommands match by prefix, so run `harness`, `herdr`, `gh`, `git pull`, and `git push` alone, without `cd ... &&` or `git -C` in front
+- Don't delete temporary files with `rm`: the organization settings make `rm` an ask, so the user gets a dialog every time. Leave them in `$TMPDIR`
+- Find repositories with `ghq list -p` and use that clone; don't clone into `/tmp`
+- Update a PR branch by rebase (don't use the merge commit of `gh pr update-branch`), and when pointing to a merge, use `gh pr merge --merge` (no `--squash`)
 - Before creating a PR or updating its description, read the repo's PR template (`.github/pull_request_template.md`, the repo root, `docs/`, or `.github/PULL_REQUEST_TEMPLATE/`) and prefer it: keep its headings and comments (markers, etc.). If it has no headings (only comments or markers), keep those as they are and write the body under the headings and guidance of `~/.claude/pull_request_template.md`. If it has headings, add a section from the global template only when the change needs content the repo's sections can't hold. With no repo template, follow the global one. This applies when passing the body with `--body` too, since `gh pr create` only loads a template with `-T` or in interactive mode
 - Likewise before creating an issue, read the repo's issue templates (`.github/ISSUE_TEMPLATE/`) and use the one that fits, keeping its headings and comments; if none fits or there are none, follow `~/.claude/issue_templates/bug.md` or `feature.md`. This applies to `gh issue create --body` too
-- Size the description to the change. Leave out what the diff already shows, the history of the work, and abandoned attempts. Keep issues to what is needed to reproduce or decide. In PR and issue descriptions, write only decisions and their reasons, the verification that backs them, the steps and cautions the reader needs next, the numbers behind them, and links; don't restate reasons already in a linked issue, ADR, or report, except the grounds a reviewer needs to approve (whether legitimate traffic or users are affected, the blast radius, plan results) — keep those briefly in the PR or issue even if the link has them. When a section needs nothing, write nothing there — keep its heading and template comments, or drop the heading where the template allows
+- Size the description to the change. Leave out what the diff already shows, the history of the work, and abandoned attempts; the same goes for any deliverable (Notion pages, documents): don't narrate deliberation or corrections, and state facts learned from a correction as plain facts. Keep issues to what is needed to reproduce or decide. In PR and issue descriptions, write only decisions and their reasons, the verification that backs them, the steps and cautions the reader needs next, the numbers behind them, and links; don't restate reasons already in a linked issue, ADR, or report, except the grounds a reviewer needs to approve (whether legitimate traffic or users are affected, the blast radius, plan results) — keep those briefly in the PR or issue even if the link has them. When a section needs nothing, write nothing there — keep its heading and template comments, or drop the heading where the template allows
 - In text people read (Slack messages, PR/issue bodies and comments, chat replies), refer to issues, PRs, and commits by full URL, not `#123` or a short SHA alone — readers can't resolve the bare reference
 
 ## Scope of changes
@@ -62,6 +70,7 @@
 ## Code comments
 
 - Don't write comments that restate what the code already shows: what a line does, a paraphrase of a variable or function name, or what changed and when. Write a comment only for what the code can't tell the reader: the reason, a constraint, an assumption, or why an oddly written spot is that way. The change's background (what happened, the incident or ticket that prompted it) goes in the commit or PR, not the comment; the comment keeps only the reasons and constraints someone touching the code later could get wrong, such as why the code must stay this way
+- When in doubt, don't write the comment; put the reason in the PR body
 - This applies to every comment you add when editing existing code too; don't bulk-delete the existing comments
 
 ## Hooks
