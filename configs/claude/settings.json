@@ -500,7 +500,8 @@
     },
     "filesystem": {
       "allowWrite": [
-        "~/Library/Caches/mise"
+        "~/Library/Caches/mise",
+        "~/.local/state/vault-harness"
       ]
     },
     "excludedCommands": [
