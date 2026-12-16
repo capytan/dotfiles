@@ -139,6 +139,13 @@ check deny 'git -c remote.origin.mirror=true push origin'
 check deny "git push origin 'feat/foo'"
 check deny 'git push origin "$B"'
 check deny 'git push --unknown-option origin foo'
+# push option の値と `--` の後ろは option ではない
+check allow 'git push -o ci.skip origin feat/foo'
+check allow 'git push --push-option=ci.skip origin feat/foo'
+check allow 'git push origin -- feat/foo'
+check deny 'git push -o ci.skip -f origin feat/foo'
+check deny 'git push -o $X origin feat/foo'
+check deny 'git push origin -- +feat/foo'
 # 通常の push は変えない
 check allow 'git push origin feat/foo'
 check allow 'git push origin feat/--mirror-docs'
@@ -196,6 +203,13 @@ check ask 'git diff "--no-index" /dev/null .env'
 check ask 'git diff --no-in\dex /dev/null ~/.aws/credentials'
 check ask 'git diff --no-index ~/.aws/credentials x.pub'
 check allow 'echo --no-index .env'
+# 公開鍵・テンプレートだけを見る差分は止めない。秘密のパスが並ぶ差分は、語を分けて書いても止める
+check allow 'git diff HEAD -- id_rsa.pub'
+check allow 'git diff -- .env.example'
+check ask 'git d\iff --no-index ~/.aws/credentials x.pub'
+check ask "git di''ff ~/.aws/credentials x.pub"
+check ask 'git dif\f ~/.aws/credentials x.pub'
+check deny 'git diff ~/.ssh/id_rsa x.pub'
 check allow 'git diff'
 check allow 'git diff --stat'
 check allow 'git diff main..feat/foo'

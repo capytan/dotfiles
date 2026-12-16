@@ -302,7 +302,7 @@ _PUSH_LONG_RE='^--(set-upstream|tags|follow-tags|delete|dry-run|atomic|no-verify
 _PUSH_FORCE=0
 _PUSH_UNKNOWN=0
 _strict_push_check() {
-  local segs seg t i n seen
+  local segs seg t i n seen dashdash
   local -a toks
   segs=${_COMMAND_JOINED//[$_SEGMENT_SEP_CLASS]/$'\n'}
   while IFS= read -r seg; do
@@ -311,6 +311,7 @@ _strict_push_check() {
     [ "$n" -gt 0 ] && [ "${toks[0]}" = git ] || continue
     i=1
     seen=0
+    dashdash=0
     while [ "$i" -lt "$n" ]; do
       t=${toks[$i]}
       i=$((i + 1))
@@ -328,8 +329,20 @@ _strict_push_check() {
         continue
       fi
       [[ "$t" =~ $_PUSH_WORD_RE ]] || { _PUSH_UNKNOWN=1; continue; }
+      # `--` の後ろは refspec だけ。force の `+` は refspec の先頭にも付く
+      if [ "$dashdash" = 1 ]; then
+        case "$t" in +*) _PUSH_FORCE=1 ;; esac
+        continue
+      fi
       case "$t" in
         +* | --force* | --mirror) _PUSH_FORCE=1 ;;
+        --) dashdash=1 ;;
+        --push-option=*) ;;
+        -o | --push-option)
+          # 次の語は option の値で、option ではない
+          [[ "${toks[$i]:-}" =~ $_PUSH_WORD_RE ]] || _PUSH_UNKNOWN=1
+          i=$((i + 1))
+          ;;
         --*) [[ "$t" =~ $_PUSH_LONG_RE ]] || _PUSH_UNKNOWN=1 ;;
         -*)
           if [[ "$t" =~ ^-[uvqnd]+$ ]]; then :
@@ -446,19 +459,30 @@ _skip_path_rules=0
 if _is_inert_text "$COMMAND" && echo "$COMMAND" | grep -qE '^[[:space:]]*(git[[:space:]]+(commit|log|branch|tag|checkout|switch|blame|shortlog|show|remote|stash|rev-parse|cherry-pick)|echo|printf|history)\b'; then
   _skip_path_rules=1
 fi
-# rules 8/9 事前 bypass: テンプレート / 公開鍵の suffix。git diff には効かせない (`.pub` を並べて抜けるため)
-if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '\.(example|template|sample|dist|j2|tpl|pub)\b' &&
-  ! echo "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\bdiff\b'; then
-  _skip_path_rules=1
+# rules 8/9 事前 bypass: テンプレート / 公開鍵の suffix。
+# git diff はコマンド全体でなく、suffix の語だけを除いて rules 8/9 に渡す (`.pub` を並べて秘密のパスを隠せないように)。
+# diff の語は引用符・`\` で分けて書けるので、外した形で判定する
+_PATH_RULES_CMD=$COMMAND
+_SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
+if [ "$_skip_path_rules" = "0" ]; then
+  if echo "$_COMMAND_UNQUOTED" | grep -qE '\bgit\b[^|;&`]*\bdiff\b'; then
+    _PATH_RULES_CMD=""
+    read -r -a _suffix_toks <<<"$COMMAND"
+    for _t in "${_suffix_toks[@]}"; do
+      echo "$_t" | grep -qEi "$_SUFFIX_RE" || _PATH_RULES_CMD+="$_t "
+    done
+  elif echo "$COMMAND" | grep -qEi "$_SUFFIX_RE"; then
+    _skip_path_rules=1
+  fi
 fi
 
 # 8. 秘密鍵・証明書ファイルへのアクセスをブロック (deny を ask より先に評価)
-if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '(\bid_(rsa|ed25519|dsa|ecdsa)\b|\.(pem|pfx|p12|jks)\b)'; then
+if [ "$_skip_path_rules" = "0" ] && echo "$_PATH_RULES_CMD" | grep -qEi '(\bid_(rsa|ed25519|dsa|ecdsa)\b|\.(pem|pfx|p12|jks)\b)'; then
   deny "秘密鍵・証明書ファイル (id_rsa / id_ed25519 / id_dsa / id_ecdsa / *.pem / *.pfx / *.p12 / *.jks) へのアクセスは禁止です。この種のコマンドは実行できません。どうしても必要な場合はユーザーがプロンプトで ! プレフィックスを付けて自分で実行してください。"
 fi
 
 # 9. 機微ファイルへのアクセスを確認 (ask)
-if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
+if [ "$_skip_path_rules" = "0" ] && echo "$_PATH_RULES_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
   ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube 配下 / secrets・credentials ディレクトリ / .netrc / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
