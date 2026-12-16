@@ -174,6 +174,9 @@ fi
 # bypass が全 block で成立する
 # rule 12 は語の並びを読むので、行継続だけをつなぎ、コマンドの区切りの改行は残した形を使う
 _COMMAND_LINES=${COMMAND//$'\\\n'/ }
+# bash は `\<改行>` を空白でなく消す。語の途中の行継続 (`--for\<改行>ce`) をつなぐ
+_COMMAND_JOINED=${COMMAND//$'\\\n'/}
+_COMMAND_JOINED_FLAT=$(printf '%s' "$_COMMAND_JOINED" | tr '\n' ' ')
 COMMAND=$(printf '%s' "$COMMAND" | tr '\n' ' ')
 
 # 引用符・heredoc の中の literal が当たったときだけ、なぜ検査されたかと書き方を足す
@@ -196,16 +199,21 @@ deny() {
   exit 0
 }
 
-# ask 出力ヘルパ: deny と同じ契約で permissionDecision を "ask" にする (ユーザーに確認プロンプトを出す)
+# ask は理由を記録するだけで、出力は末尾の _emit_ask でまとめて行う (最初の理由を使う)。
+# ここで exit すると、前の ask の規則が後ろの deny の規則を ask に格下げする
+_ASK_REASON=""
 ask() {
-  jq -n --arg reason "$(_reason_with_note "$1")" '{
+  [ -n "$_ASK_REASON" ] || _ASK_REASON=$(_reason_with_note "$1")
+}
+
+_emit_ask() {
+  jq -n --arg reason "$_ASK_REASON" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "ask",
       permissionDecisionReason: $reason
     }
   }'
-  exit 0
 }
 
 # 設計原則:
@@ -229,7 +237,7 @@ ask() {
 # - git は `heads/main` を refs/heads/main に、`tags/v1` を refs/tags/v1 に当てる
 # - SHA は完全長に限る。短い hex は同じ名前のローカルの ref があればそちらに解決される
 # - ask は後ろの deny の rules を評価してから出す。ここで exit すると `&& rm -rf` が ask に化ける
-_FORCE_PUSH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(--force([-a-zA-Z]*)?\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|(^|[[:space:]'"'"'"])\+[[:alnum:]_/@.^~:-])'
+_FORCE_PUSH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(--force([-a-zA-Z]*)?\b|(^|[[:space:]])--mirror\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|(^|[[:space:]'"'"'"])\+[[:alnum:]_/@.^~:-])'
 _DEFAULT_BRANCHES='main|master|develop'
 _DEFAULT_BRANCH_NAME_RE="^($_DEFAULT_BRANCHES)\$"
 _LEASE_TOKEN_RE='^--force-with-lease=([[:alnum:]._/-]+):([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'
@@ -285,10 +293,84 @@ _plain_lease_branch() {
   printf '%s' "$dst"
 }
 
+# 先頭が git の segment は許可リストで読む。force の書き方を列挙する拒否リストは、
+# ANSI-C quoting ($'-f')・brace expansion ({-f,})・option の省略形 (--mirr) など、
+# 書き方を足すたびに次が見つかる。push の後ろの語が英数字と `._/:=@~^+<>-` だけで、
+# 知っている option だけなら通常の判定に回し、それ以外は deny する
+_PUSH_WORD_RE='^[[:alnum:]._/:=@~^+<>-]+$'
+_PUSH_LONG_RE='^--(set-upstream|tags|follow-tags|delete|dry-run|atomic|no-verify|verify|verbose|quiet|progress|no-progress|all|branches|thin|no-thin|porcelain|recurse-submodules=(check|on-demand|only|no))$'
+_PUSH_FORCE=0
+_PUSH_UNKNOWN=0
+_strict_push_check() {
+  local segs seg t i n seen dashdash
+  local -a toks
+  segs=${_COMMAND_JOINED//[$_SEGMENT_SEP_CLASS]/$'\n'}
+  while IFS= read -r seg; do
+    read -r -a toks <<<"$seg"
+    n=${#toks[@]}
+    [ "$n" -gt 0 ] && [ "${toks[0]}" = git ] || continue
+    i=1
+    seen=0
+    dashdash=0
+    while [ "$i" -lt "$n" ]; do
+      t=${toks[$i]}
+      i=$((i + 1))
+      if [ "$seen" = 0 ]; then
+        if [ "$t" = push ]; then
+          seen=1
+        else
+          case "${t//[\'\"\\]/}" in remote.*.mirror=* | remote.*.push=*) _PUSH_UNKNOWN=1 ;; esac
+          case "$t" in
+            -C | -c) i=$((i + 1)); case "${toks[$((i - 1))]//[\'\"\\]/}" in remote.*.mirror=* | remote.*.push=*) _PUSH_UNKNOWN=1 ;; esac ;;
+            -*) ;;
+            *) seen=2; break ;;
+          esac
+        fi
+        continue
+      fi
+      [[ "$t" =~ $_PUSH_WORD_RE ]] || { _PUSH_UNKNOWN=1; continue; }
+      # `--` の後ろは refspec だけ。force の `+` は refspec の先頭にも付く
+      if [ "$dashdash" = 1 ]; then
+        case "$t" in +*) _PUSH_FORCE=1 ;; esac
+        continue
+      fi
+      case "$t" in
+        +* | --force* | --mirror) _PUSH_FORCE=1 ;;
+        --) dashdash=1 ;;
+        --push-option=*) ;;
+        -o | --push-option)
+          # 次の語は option の値で、option ではない
+          [[ "${toks[$i]:-}" =~ $_PUSH_WORD_RE ]] || _PUSH_UNKNOWN=1
+          i=$((i + 1))
+          ;;
+        --*) [[ "$t" =~ $_PUSH_LONG_RE ]] || _PUSH_UNKNOWN=1 ;;
+        -*)
+          if [[ "$t" =~ ^-[uvqnd]+$ ]]; then :
+          elif [[ "$t" =~ ^-[a-zA-Z]*f[a-zA-Z]*$ ]]; then _PUSH_FORCE=1
+          else _PUSH_UNKNOWN=1
+          fi
+          ;;
+      esac
+    done
+    # push を引用符などで書いていて、語として読めない
+    [ "$seen" = 0 ] && [[ " ${seg//[\'\"\\]/} " =~ [[:space:]]push[[:space:]] ]] && _PUSH_UNKNOWN=1
+  done <<<"$segs"
+}
+_COMMAND_UNQUOTED=${COMMAND//[\'\"\\]/}
+_JOINED_UNQUOTED=${_COMMAND_JOINED_FLAT//[\'\"\\]/}
+case "$_JOINED_UNQUOTED" in *git*push*) _strict_push_check ;; esac
+if [ "$_PUSH_UNKNOWN" = 1 ]; then
+  deny "git push に、知らない option、変数・引用符・バックスラッシュなどで展開される語、または remote.<name>.mirror / push の設定があります。force 系の書き方を文字列から決められないため止めます。option と refspec は英数字と ._/:=@~^+ だけで書いてください (通常の git push origin <ブランチ> や -u / --set-upstream は通ります)。"
+fi
+
 _lease_branch=""
-if echo "$COMMAND" | grep -qE "$_FORCE_PUSH_RE"; then
+if [ "$_PUSH_FORCE" = 1 ] ||
+  echo "$COMMAND" | grep -qE "$_FORCE_PUSH_RE" ||
+  echo "$_COMMAND_UNQUOTED" | grep -qE "$_FORCE_PUSH_RE" ||
+  echo "$_COMMAND_JOINED_FLAT" | grep -qE "$_FORCE_PUSH_RE" ||
+  echo "$_JOINED_UNQUOTED" | grep -qE "$_FORCE_PUSH_RE"; then
   _lease_branch=$(_plain_lease_branch) ||
-    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ、引用符・変数・リダイレクト・ほかのコマンドを付けずに git push --force-with-lease=<ブランチ>:<リモートの今の完全な SHA> origin <ブランチ>:refs/heads/<ブランチ> の形で push すれば確認に回ります。"
+    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec / --mirror) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ、引用符・変数・リダイレクト・ほかのコマンドを付けずに git push --force-with-lease=<ブランチ>:<リモートの今の完全な SHA> origin <ブランチ>:refs/heads/<ブランチ> の形で push すれば確認に回ります。"
 fi
 
 # 2. git reset --hard をブロック
@@ -371,22 +453,36 @@ fi
 # rules 8/9 事前 bypass: text-only コマンド (message/log/branch 内の literal は path ではない)
 # _is_inert_text を AND するのは、この bypass も「実行されないテキスト」を前提にしているため。
 # 無条件だと `echo "$(cat <秘密鍵>)"` が rules 8/9 を丸ごと飛ばして allow になる。
+# git diff は text-only に含めない。2 つのパスの片方が作業ツリーの外なら --no-index が無くても
+# no-index で比べ、引用符で書いた --no-index も git は外して読むので、パスの引数を読めない
 _skip_path_rules=0
-if _is_inert_text "$COMMAND" && echo "$COMMAND" | grep -qE '^[[:space:]]*(git[[:space:]]+(commit|log|branch|tag|checkout|switch|blame|shortlog|show|diff|remote|stash|rev-parse|cherry-pick)|echo|printf|history)\b'; then
+if _is_inert_text "$COMMAND" && echo "$COMMAND" | grep -qE '^[[:space:]]*(git[[:space:]]+(commit|log|branch|tag|checkout|switch|blame|shortlog|show|remote|stash|rev-parse|cherry-pick)|echo|printf|history)\b'; then
   _skip_path_rules=1
 fi
-# rules 8/9 事前 bypass: テンプレート / 公開鍵の suffix
-if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '\.(example|template|sample|dist|j2|tpl|pub)\b'; then
-  _skip_path_rules=1
+# rules 8/9 事前 bypass: テンプレート / 公開鍵の suffix。
+# git diff はコマンド全体でなく、suffix の語だけを除いて rules 8/9 に渡す (`.pub` を並べて秘密のパスを隠せないように)。
+# diff の語は引用符・`\` で分けて書けるので、外した形で判定する
+_PATH_RULES_CMD=$COMMAND
+_SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
+if [ "$_skip_path_rules" = "0" ]; then
+  if echo "$_COMMAND_UNQUOTED" | grep -qE '\bgit\b[^|;&`]*\bdiff\b'; then
+    _PATH_RULES_CMD=""
+    read -r -a _suffix_toks <<<"$COMMAND"
+    for _t in "${_suffix_toks[@]}"; do
+      echo "$_t" | grep -qEi "$_SUFFIX_RE" || _PATH_RULES_CMD+="$_t "
+    done
+  elif echo "$COMMAND" | grep -qEi "$_SUFFIX_RE"; then
+    _skip_path_rules=1
+  fi
 fi
 
 # 8. 秘密鍵・証明書ファイルへのアクセスをブロック (deny を ask より先に評価)
-if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '(\bid_(rsa|ed25519|dsa|ecdsa)\b|\.(pem|pfx|p12|jks)\b)'; then
+if [ "$_skip_path_rules" = "0" ] && echo "$_PATH_RULES_CMD" | grep -qEi '(\bid_(rsa|ed25519|dsa|ecdsa)\b|\.(pem|pfx|p12|jks)\b)'; then
   deny "秘密鍵・証明書ファイル (id_rsa / id_ed25519 / id_dsa / id_ecdsa / *.pem / *.pfx / *.p12 / *.jks) へのアクセスは禁止です。この種のコマンドは実行できません。どうしても必要な場合はユーザーがプロンプトで ! プレフィックスを付けて自分で実行してください。"
 fi
 
 # 9. 機微ファイルへのアクセスを確認 (ask)
-if [ "$_skip_path_rules" = "0" ] && echo "$COMMAND" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
+if [ "$_skip_path_rules" = "0" ] && echo "$_PATH_RULES_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
   ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube 配下 / secrets・credentials ディレクトリ / .netrc / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
@@ -544,4 +640,5 @@ if [ -n "$_lease_branch" ]; then
   ask "git push --force-with-lease でリモートのブランチ ($_lease_branch) を書き換えます。rebase した自分だけの PR を作り直すときに使う形で、リモートの先頭が指定の SHA のときだけ書き換わります。そのブランチに他の人の commit が無く、SHA がリモートの今の先頭か確認の上で承認してください。"
 fi
 
+[ -n "$_ASK_REASON" ] && _emit_ask
 exit 0
