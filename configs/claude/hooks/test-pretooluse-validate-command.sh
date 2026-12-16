@@ -888,6 +888,23 @@ check_eq '空の入力は exit 1' 1 $?
 "$HOOK_BASH" "$HOOK" <<<'{}' 2>/dev/null
 check_eq 'tool_name の無い入力は exit 1' 1 $?
 rm -rf "$SHIM_DIR"
+# --- 壊れた入力: exit 1 で止まり、入力と jq のエラーが TMPDIR に残る ---
+_DIAG_DIR=$(mktemp -d)
+_diag_err=$(printf '{"tool_name":\n' | TMPDIR="$_DIAG_DIR" "$HOOK_BASH" "$HOOK" 2>&1 >/dev/null)
+_diag_rc=$?
+check_eq '壊れた入力: exit 1' 1 "$_diag_rc"
+check_eq '壊れた入力: 入力が末尾の改行ごと残る' "$(printf '{"tool_name":\nx')" "$(cat "$_DIAG_DIR"/claude-hook-invalid-input-*/input.json 2>/dev/null; printf x)"
+check_eq '壊れた入力: jq のエラーが残る' 1 "$([ -s "$(ls "$_DIAG_DIR"/claude-hook-invalid-input-*/jq-error.txt 2>/dev/null | head -n 1)" ] && echo 1 || echo 0)"
+check_eq '壊れた入力: stderr にパス' 1 "$(grep -c 'saved to .*claude-hook-invalid-input-' <<<"$_diag_err")"
+rm -f "$_DIAG_DIR"/claude-hook-invalid-input-*/*
+rmdir "$_DIAG_DIR"/claude-hook-invalid-input-* "$_DIAG_DIR"
+
+# --- echo が `\c` を解釈する環境でも deny が落ちない ---
+_xpg_json=$(jq -nc --arg c 'true \c; rm -rf build' '{tool_name: "Bash", tool_input: {command: $c}}')
+check_eq 'xpg_echo: \c を含む rm -rf は deny' deny \
+  "$("$HOOK_BASH" -O xpg_echo "$HOOK" <<<"$_xpg_json" | jq -r '.hookSpecificOutput.permissionDecision')"
+check_eq 'POSIXLY_CORRECT (macOS の /bin/bash 3.2 でだけ POSIX モードの echo になる): \c を含む rm -rf は deny' deny \
+  "$(POSIXLY_CORRECT=1 /bin/bash "$HOOK" <<<"$_xpg_json" | jq -r '.hookSpecificOutput.permissionDecision')"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
