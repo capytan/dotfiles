@@ -482,7 +482,7 @@ check_cwd ask "$on_feat" 'git checkout main && git push'
 check_cwd ask "$on_feat" "git --git-dir=$on_main/.git push"
 check_cwd ask "$on_feat" "git --git-dir $on_main/.git push"
 check_cwd allow "$on_feat" 'git --no-pager push'
-check_cwd ask "$on_feat" "GIT_DIR=$on_main/.git git push"
+check_cwd deny "$on_feat" "GIT_DIR=$on_main/.git git push"
 check_cwd ask "$on_feat" 'git -c push.default=matching push'
 check_cwd allow "$on_feat" 'git push'
 check_cwd allow "$on_feat" 'git push -u origin HEAD'
@@ -597,6 +597,110 @@ check deny 'git commit -m "safe message" && rm -rf /tmp/x'
 check deny 'gh pr create --body "safe" ; rm -rf /tmp/x'
 # -c はインタプリタに渡す文字列なので除去対象外
 check deny 'bash -c "rm -rf /data"'
+
+# --- 先頭以外の git、設定の書き方、text-only の bypass (segment の実際のコマンド名で読む) ---
+check deny 'GIT_TRACE=0 git push $'"'"'-f'"'"' origin foo'
+check deny 'command git push $'"'"'-f'"'"' origin foo'
+check deny '\git push $'"'"'-f'"'"' origin foo'
+check deny '/usr/bin/git push $'"'"'-f'"'"' origin foo'
+check deny 'env git push {-f,} origin foo'
+check deny '(git push $'"'"'-f'"'"' origin foo)'
+check deny '{ git push $'"'"'-f'"'"' origin foo; }'
+check deny 'if git push $'"'"'-f'"'"' origin foo; then :; fi'
+check deny '! git push $'"'"'-f'"'"' origin foo'
+check deny "git 'push' \$'-f' origin foo"
+check deny "git pu''sh \$'-f' origin foo"
+check deny 'git -C "/tmp/a b" push $'"'"'-f'"'"' origin foo'
+check deny 'git --git-dir .git push {-f,} origin foo'
+check deny 'git -c alias.p=push p {-f,} origin foo'
+check deny 'git push origin `echo +main`'
+check deny '/usr/bin/git push --mirr origin'
+check deny "git 'push' --mirr origin"
+check deny 'git -c remote.origin.Mirror=true push origin'
+check deny 'git -c remote.origin.mirror push origin'
+check deny 'git --config-env=remote.origin.mirror=X push origin'
+check deny 'git --config-env remote.origin.mirror=X push origin'
+check deny 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true git push origin'
+check ask 'git d\iff --no-index ~/.aws/credentials x.pub'
+check ask 'git log -1 && cat ~/.aws/credentials'
+check ask 'git log -1; cat .env'
+check ask 'git commit -F ~/.aws/credentials'
+check ask 'git tag -F ~/.aws/credentials v1'
+check ask 'git blame --contents ~/.aws/credentials README.md'
+check allow 'git push origin feat/foo'
+check allow 'git push -u origin feat/foo 2>&1'
+check allow 'git -C /tmp/a push origin feat/foo'
+check allow 'git -C "/tmp/a b" push origin feat/foo'
+check allow 'git diff HEAD~1 -- README.md'
+check allow 'git log --oneline -5 2>&1'
+check allow 'git commit -m "fix: update .env handling"'
+check allow 'git branch -d feat/foo'
+check allow 'git -c user.name=x commit -m msg'
+check deny 'nice git push --mirr origin'
+check deny 'timeout 30 git push --mirr origin'
+check deny 'sudo git push --mirr origin'
+check deny 'stdbuf -o0 git push --mirr origin'
+check deny 'xargs git push --mirr origin'
+check deny 'echo origin | xargs git push --mirr'
+check deny "sh -c 'git push --mirr origin'"
+check deny 'bash -c "git push --mirr origin"'
+check deny "eval 'git push --mirr origin'"
+check deny 'eval git push --mirr origin'
+check deny 'env -S "git push $'"'"'-f'"'"' origin foo"'
+check deny 'X="a b" git push $'"'"'-f'"'"' origin foo'
+check deny "git -c 'x=(' push \$'-f' origin main"
+check deny "git -c 'x=(' push {-f,} origin main"
+check deny "git -c 'x=(' push --mirr origin"
+check deny 'git -c "x=)" push --mirr origin'
+check deny "git --git-dir='a(b' push --mirr origin"
+check deny "git -C '/tmp/(a)' push --mirr origin"
+check deny 'git -c "user.name"=x push $'"'"'-f'"'"' origin foo'
+check deny "git -c 'x=;' push --mirr origin"
+check deny 'git -C a" "b push $'"'"'-f'"'"' origin foo'
+check deny 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true; git push origin'
+check deny 'git -c include.path=/tmp/x push origin'
+check deny 'HOME=/tmp/h git push origin'
+check deny 'git config remote.origin.mirror true && git push origin'
+check deny 'git config alias.p push && git p --mirr origin'
+check deny 'sub=push; git "$sub" --mirr origin'
+check deny 'sub=push; git $sub --mirr origin'
+check deny 'for b in a b; do git push origin $b; done'
+check ask 'git log -1 && cat ~/.aws/credentials && echo key.pub'
+check ask 'git commit -F ~/.aws/credentials && echo .env.example'
+check ask "git commit '-F' ~/.aws/credentials"
+check ask "git commit --fi'le' ~/.aws/credentials"
+check ask 'git commit --fil ~/.aws/credentials'
+check ask 'git commit -F.env'
+check ask "git blame '--contents' ~/.aws/credentials README.md"
+check ask 'git blame --cont ~/.aws/credentials README.md'
+check ask 'git blame --ignore-revs-file ~/.aws/credentials README.md'
+check ask 'git log --pathspec-from-file=~/.aws/credentials'
+check ask "printf '%s\n' key >> ~/.ssh/authorized_keys"
+check ask 'git log -1 >.env'
+check ask 'git log -1 --output=~/.aws/credentials'
+check allow 'git push -u origin feat/foo 2>&1 | tail -3'
+check allow 'git status && git push origin feat/foo'
+check allow 'git add . && git commit -m "fix(claude): x" && git push'
+check allow 'FOO="a b" git push origin feat/foo'
+check allow 'git log --oneline -5 | head'
+check allow 'git log --oneline -- .env.example'
+check allow 'git stash push -m wip'
+check allow 'git push -o ci.skip origin feat/foo'
+check allow 'rg -n "git push" configs/claude/hooks/'
+check allow 'grep -n "git push" README.md'
+check allow "printf '%s\n' \"git push\""
+check allow 'echo "run git push later"'
+check allow 'harness notify manager --from w --text "git push した"'
+check allow 'git add -A && npm run push'
+check allow 'git add -A && bun run push'
+check allow 'git status && mise run push'
+check allow 'git tag v1 && docker push foo:v1'
+check allow 'git log -1 && docker push foo:v1'
+check allow 'git log --oneline | grep push'
+check allow 'git diff | grep -w push'
+check allow 'git status && echo push'
+check allow 'CODEX_HOME=/tmp/c git push origin feat/foo'
+check allow 'git stash push -m wip && git pull --rebase && git stash pop'
 
 # --- rule 0: bypass 回帰 ---
 # 除去方式の初版 (PR #32) で確認された bypass。いずれも「除去して良いか」の判定が
