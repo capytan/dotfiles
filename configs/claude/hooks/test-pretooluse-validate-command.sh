@@ -663,5 +663,52 @@ check_eq '案内が付かない: herestring' 0 \
 check_eq '案内が付かない: ${HOME} の本物の rm' 0 \
   "$(reason_of 'rm -rf "${HOME}/tmp/x"' | grep -c '検査されます')"
 
+SHIM_DIR=$(mktemp -d)
+mkdir -p "$SHIM_DIR/mise/shims" "$SHIM_DIR/untrusted"
+printf '[tools]\n' >"$SHIM_DIR/untrusted/mise.toml"
+printf '#!/bin/sh\necho "mise ERROR Config files in $PWD/mise.toml are not trusted" >&2\nexit 1\n' >"$SHIM_DIR/mise/shims/jq"
+chmod +x "$SHIM_DIR/mise/shims/jq"
+shim_decision() {
+  local input out rc
+  input=$(jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')
+  out=$(cd "$SHIM_DIR/untrusted" && PATH="$SHIM_DIR/mise/shims:$PATH" "$HOOK_BASH" "$HOOK" <<<"$input" 2>/dev/null)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then echo "error(exit $rc)"; return; fi
+  if [ -z "$out" ]; then echo allow; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$out"; fi
+}
+# _find_jq の分岐を通す。システムの jq を無効にし、PATH と mise だけで探す
+find_jq_with() {
+  PATH="$1" "$hook_bash_path" -c '. "$1"; _find_jq /nonexistent' _ "$(dirname "$HOOK")/lib-hook-common.sh"
+}
+mkdir -p "$SHIM_DIR/real" "$SHIM_DIR/installed"
+for f in "$SHIM_DIR/real/jq" "$SHIM_DIR/installed/jq"; do printf '#!/bin/sh\nexit 0\n' >"$f"; chmod +x "$f"; done
+# fake_mise <dir> <body>: 偽の mise を $SHIM_DIR/<dir>/mise に置く
+fake_mise() {
+  mkdir -p "$SHIM_DIR/$1"
+  printf '#!/bin/sh\n%s\n' "$2" >"$SHIM_DIR/$1/mise"
+  chmod +x "$SHIM_DIR/$1/mise"
+}
+fake_mise mbin "echo $SHIM_DIR/installed/jq"
+fake_mise mbin_stdin "cat >/dev/null; echo $SHIM_DIR/installed/jq"
+fake_mise mbin_fail "echo $SHIM_DIR/installed/jq; exit 1"
+fake_mise mbin_empty "exit 0"
+fake_mise mbin_shim "echo $SHIM_DIR/mise/shims/jq"
+check_eq 'shim が失敗する cwd: 危険なコマンドは deny' deny "$(shim_decision 'git push --force')"
+check_eq 'shim が失敗する cwd: 通常のコマンドは allow' allow "$(shim_decision 'git status')"
+check_eq 'PATH の shim を飛ばして実体を選ぶ' "$SHIM_DIR/real/jq" "$(find_jq_with "$SHIM_DIR/mise/shims:$SHIM_DIR/real")"
+check_eq '相対パスの PATH 要素は候補にしない' "" "$(cd "$SHIM_DIR" && find_jq_with "real:$SHIM_DIR/mise/shims")"
+check_eq 'PATH に実体が無ければ mise which の結果を使う' "$SHIM_DIR/installed/jq" "$(find_jq_with "$SHIM_DIR/mise/shims:$SHIM_DIR/mbin")"
+check_eq '候補が無ければ空 (fail-closed)' "" "$(find_jq_with "$SHIM_DIR/mise/shims")"
+check_eq 'mise which が非 0 ならパスを出しても使わない' "" "$(find_jq_with "$SHIM_DIR/mise/shims:$SHIM_DIR/mbin_fail")"
+check_eq 'mise which が空なら使わない' "" "$(find_jq_with "$SHIM_DIR/mise/shims:$SHIM_DIR/mbin_empty")"
+check_eq 'mise which が shim のパスを返しても使わない' "" "$(find_jq_with "$SHIM_DIR/mise/shims:$SHIM_DIR/mbin_shim")"
+check_eq 'mise which は hook の stdin を読まない' "payload" \
+  "$(printf payload | PATH="$SHIM_DIR/mbin_stdin:/bin" "$hook_bash_path" -c '. "$1"; _find_jq /nonexistent >/dev/null; cat' _ "$(dirname "$HOOK")/lib-hook-common.sh")"
+printf '' | "$HOOK_BASH" "$HOOK" 2>/dev/null
+check_eq '空の入力は exit 1' 1 $?
+"$HOOK_BASH" "$HOOK" <<<'{}' 2>/dev/null
+check_eq 'tool_name の無い入力は exit 1' 1 $?
+rm -rf "$SHIM_DIR"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

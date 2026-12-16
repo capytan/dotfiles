@@ -8,11 +8,13 @@
 #   set -euo pipefail は使わない。onFailure: "block" の下では helper の非 0 (grep の不一致など) が全コマンドを止める
 
 # jq が無い・入力を parse できないと TOOL_NAME が空になり素通りするので、非 0 で抜けて onFailure で止める
-command -v jq >/dev/null 2>&1 || { echo "jq missing" >&2; exit 1; }
+. "$(dirname "$0")/lib-hook-common.sh"
+[ -n "$JQ_BIN" ] || { echo "jq missing" >&2; exit 1; }
 
 INPUT=$(cat)
 
 TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || { echo "invalid hook input" >&2; exit 1; }
+[ -n "$TOOL_NAME" ] || { echo "invalid hook input" >&2; exit 1; }
 
 # Bash ツールのみ対象
 if [ "$TOOL_NAME" != "Bash" ]; then
