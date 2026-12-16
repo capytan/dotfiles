@@ -301,30 +301,44 @@ _PUSH_WORD_RE='^[[:alnum:]._/:=@~^+<>-]+$'
 _PUSH_LONG_RE='^--(set-upstream|tags|follow-tags|delete|dry-run|atomic|no-verify|verify|verbose|quiet|progress|no-progress|all|branches|thin|no-thin|porcelain|recurse-submodules=(check|on-demand|only|no))$'
 _PUSH_FORCE=0
 _PUSH_UNKNOWN=0
+_CFG_WRITE=0
 # git の設定キーは大文字小文字を区別せず、`-c <key>` (= なし) は true になる。
 # alias は push の別名にできるので、-c で alias を足す形も同じ扱いにする
 _cfg_is_risky() {
   local r=1
   shopt -s nocasematch
-  case "$1" in remote.*.mirror | remote.*.mirror=* | remote.*.push | remote.*.push=* | alias.*) r=0 ;; esac
+  case "$1" in remote.*.mirror | remote.*.mirror=* | remote.*.push | remote.*.push=* | alias.* | include.path* | includeif.*) r=0 ;; esac
   shopt -u nocasematch
   return $r
 }
 
+# 引用符が閉じていない語は read -a で分かれている。閉じる語まで j を進める
+_skip_q() {
+  local v=$1 q r w
+  case "$v" in *\\) j=$((j + 1)); return ;; esac
+  case "$v" in *\'*) q=\' ;; *\"*) q=\" ;; *) return ;; esac
+  r=${v//"$q"/}
+  [ $(((${#v} - ${#r}) % 2)) = 1 ] || return
+  while [ "$j" -lt "$n" ]; do
+    w=${toks[$j]}
+    j=$((j + 1))
+    r=${w//"$q"/}
+    [ $(((${#w} - ${#r}) % 2)) = 1 ] && break
+  done
+}
+
 _strict_push_check() {
-  local segs seg t c v q w i j n seen dashdash cfgenv saw=0
+  local segs seg t c v w i j n seen dashdash saw=0 cfgwrite=0 gitseen=0 pushwords=0
   local -a toks
   segs=${_COMMAND_JOINED//[$_SEGMENT_SEP_CLASS()]/$'\n'}
   while IFS= read -r seg; do
     read -r -a toks <<<"$seg"
     n=${#toks[@]}
     i=0
-    cfgenv=0
     while [ "$i" -lt "$n" ]; do
       t=${toks[$i]//[\'\"\\]/}
       case "$t" in
-        GIT_CONFIG*=*) cfgenv=1; i=$((i + 1)) ;;
-        [A-Za-z_]*=*) i=$((i + 1)) ;;
+        [A-Za-z_]*=*) j=$((i + 1)); _skip_q "${toks[$i]}"; i=$j ;;
         -u | -C | -S | -P) i=$((i + 2)) ;;
         '!' | '{' | '}' | if | then | elif | else | while | until | do | time | command | exec | builtin | nohup | env | -*) i=$((i + 1)) ;;
         *) break ;;
@@ -348,30 +362,23 @@ _strict_push_check() {
       if [ "$seen" = 0 ]; then
         c=${t//[\'\"\\]/}
         case "$c" in
-          push) seen=1; saw=1; [ "$cfgenv" = 1 ] && _PUSH_UNKNOWN=1 ;;
+          push) seen=1; saw=$((saw + 1)) ;;
           -C | -c | --git-dir | --work-tree | --namespace | --super-prefix | --config-env | --attr-source)
             v=${toks[$j]:-}
             j=$((j + 1))
-            q=${v:0:1}
-            case "$q" in
-              \' | \")
-                # 空白を含む値は read -a で分かれている。閉じ引用符の語まで読み飛ばす
-                case "${v:1}" in
-                  *"$q") ;;
-                  *) while [ "$j" -lt "$n" ]; do
-                    w=${toks[$j]}
-                    j=$((j + 1))
-                    case "$w" in *"$q") break ;; esac
-                  done ;;
-                esac
-                ;;
-            esac
+            _skip_q "$v"
             case "$c" in -c | --config-env) _cfg_is_risky "${v//[\'\"\\]/}" && _PUSH_UNKNOWN=1 ;; esac
             ;;
           --config-env=* | -c*) _cfg_is_risky "${c#*=}" && _PUSH_UNKNOWN=1 ;;
           -*) ;;
           *'$'* | *'*'* | *'?'* | *'['* | *'{'*) _PUSH_UNKNOWN=1; break ;;
-          *) seen=2; break ;;
+          *)
+            seen=2
+            [ "$c" = config ] && cfgwrite=1
+            # `git stash push` の push は force の push ではない
+            for w in "${toks[@]:$j}"; do [ "${w//[\'\"\\]/}" = push ] && saw=$((saw + 1)); done
+            break
+            ;;
         esac
         continue
       fi
@@ -399,13 +406,29 @@ _strict_push_check() {
           ;;
       esac
     done
+    if [ "$cfgwrite" = 1 ]; then
+      cfgwrite=0
+      for t in "${toks[@]:$j}"; do _cfg_is_risky "${t//[\'\"\\]/}" && _CFG_WRITE=1; done
+    fi
   done <<<"$segs"
-  # バッククォートの中身は別の segment に切り出されるので、push の refspec に混ざっても見えない
-  case "$_COMMAND_JOINED" in *'`'*) [ "$saw" = 1 ] && _PUSH_UNKNOWN=1 ;; esac
+  # segment の切り方や先頭の語を読み違えると、push が読まれないまま残る。
+  # git の後ろに現れる push の語の数が、読めた push の数より多ければ止める
+  # (nice / sudo / xargs / sh -c / eval 経由、引用符の中の区切り、変数の代入値の空白など)
+  for w in ${_JOINED_UNQUOTED//[$_SEGMENT_SEP_CLASS()]/ }; do
+    [ "${w##*/}" = git ] && gitseen=1
+    [ "$gitseen" = 1 ] && [ "$w" = push ] && pushwords=$((pushwords + 1))
+  done
+  [ "$pushwords" -gt "$saw" ] && _PUSH_UNKNOWN=1
+  # 設定は引用符・環境変数・別の segment で足せる。push があれば、設定を変えうる形ごと止める
+  if [ "$saw" -gt 0 ]; then
+    case "$_JOINED_UNQUOTED" in *GIT_CONFIG* | *HOME=* | *GIT_DIR=*) _PUSH_UNKNOWN=1 ;; esac
+    [ "$_CFG_WRITE" = 1 ] && _PUSH_UNKNOWN=1
+    case "$_COMMAND_JOINED" in *'`'*) _PUSH_UNKNOWN=1 ;; esac
+  fi
 }
 _COMMAND_UNQUOTED=${COMMAND//[\'\"\\]/}
 _JOINED_UNQUOTED=${_COMMAND_JOINED_FLAT//[\'\"\\]/}
-case "$_JOINED_UNQUOTED" in *git*push*) _strict_push_check ;; esac
+case "$_JOINED_UNQUOTED" in *git*) _strict_push_check ;; esac
 if [ "$_PUSH_UNKNOWN" = 1 ]; then
   deny "git push に、知らない option、変数・引用符・バックスラッシュなどで展開される語、または remote.<name>.mirror / push の設定があります。force 系の書き方を文字列から決められないため止めます。option と refspec は英数字と ._/:=@~^+ だけで書いてください (通常の git push origin <ブランチ> や -u / --set-upstream は通ります)。"
 fi
@@ -503,33 +526,61 @@ fi
 # git diff は text-only に含めない。2 つのパスの片方が作業ツリーの外なら --no-index が無くても
 # no-index で比べ、引用符で書いた --no-index も git は外して読むので、パスの引数を読めない
 _skip_path_rules=0
-# 1 segment で、パスの引数を取らない形だけ。`2>&1` の & は区切りでないので先に外す。
-# commit -F / tag -F / blame --contents / commit -t は、text-only の subcommand でも任意のファイルを読む
-_one_seg=$(printf '%s' "$_COMMAND_LINES" | sed -E 's/[0-9]*>&[0-9-]?//g; s/&>//g')
+# 許可リスト: 1 segment で、git の text-only の subcommand か echo / printf / history だけ。
+# パスの引数を取る option (commit -F / blame --contents など) は git の省略形でも読まれるので、
+# 危険な option 名の先頭一致を止める。読めない形は飛ばさない (rules 8/9 を通す)
+_text_only_cmd() {
+  local -a w
+  local t sub n d
+  read -r -a w <<<"$1"
+  case "${w[0]:-}" in
+    echo | printf | history) return 0 ;;
+    git) ;;
+    *) return 1 ;;
+  esac
+  sub=${w[1]:-}
+  case "$sub" in
+    commit | log | branch | tag | checkout | switch | blame | shortlog | show | remote | stash | rev-parse | cherry-pick) ;;
+    *) return 1 ;;
+  esac
+  for t in "${w[@]:2}"; do
+    case "$t" in
+      "''" | '""' | --) continue ;;
+      --*)
+        n=${t#--}
+        n=${n%%=*}
+        for d in file contents template ignore-revs-file pathspec-from-file output orderfile; do
+          [ "${d:0:${#n}}" = "$n" ] && return 1
+        done
+        [[ "$t" =~ ^--[a-zA-Z0-9=._/:@^~+,%-]*$ ]] || return 1
+        ;;
+      -*)
+        [[ "$t" =~ ^-[a-zA-Z0-9]+$ ]] || return 1
+        case "$t" in *F* | *O*) return 1 ;; esac
+        case "$sub:$t" in blame:*S* | commit:*t*) return 1 ;; esac
+        ;;
+      /* | '~'* | ../*) return 1 ;;
+      *) [[ "$t" =~ ^[a-zA-Z0-9=._/:@^~+,%-]+$ ]] || return 1 ;;
+    esac
+  done
+  return 0
+}
+_one_seg=$(printf '%s' "$_COMMAND_LINES" | sed -E 's/[0-9]*>&[0-9-]?//g')
 case "$_one_seg" in
-  *[$'\n|;&`()']*) ;;
-  *)
-    if _is_inert_text "$COMMAND" && echo "$COMMAND" | grep -qE '^[[:space:]]*(git[[:space:]]+(commit|log|branch|tag|checkout|switch|blame|shortlog|show|remote|stash|rev-parse|cherry-pick)|echo|printf|history)\b' &&
-      ! echo "$COMMAND" | grep -qE '(^|[[:space:]])(-[a-zA-Z]*[Ft]|--file|--contents|--template)\b'; then
-      _skip_path_rules=1
-    fi
-    ;;
+  *[$'\n|;&`()<>']*) ;;
+  *) _is_inert_text "$COMMAND" && _text_only_cmd "$_one_seg" && _skip_path_rules=1 ;;
 esac
-# rules 8/9 事前 bypass: テンプレート / 公開鍵の suffix。
-# git diff はコマンド全体でなく、suffix の語だけを除いて rules 8/9 に渡す (`.pub` を並べて秘密のパスを隠せないように)。
-# diff の語は引用符・`\` で分けて書けるので、外した形で判定する
+# テンプレート / 公開鍵の suffix は、skip しないコマンドでも語ごとに除く
+# (全体に 1 つ .pub があるだけで、ほかの秘密のパスの検査まで飛ばさないため)
 _PATH_RULES_CMD=$COMMAND
 _SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
 if [ "$_skip_path_rules" = "0" ]; then
-  if echo "$_COMMAND_UNQUOTED" | grep -qE '\bgit\b[^|;&`]*\bdiff\b'; then
-    _PATH_RULES_CMD=""
-    read -r -a _suffix_toks <<<"$COMMAND"
-    for _t in "${_suffix_toks[@]}"; do
-      echo "$_t" | grep -qEi "$_SUFFIX_RE" || _PATH_RULES_CMD+="$_t "
-    done
-  elif echo "$COMMAND" | grep -qEi "$_SUFFIX_RE"; then
-    _skip_path_rules=1
-  fi
+  _PATH_RULES_CMD=""
+  # `-F.env` のように option に値をつなげた形は、`.env` の直前が英字で名前の一部に見えるので分ける
+  read -r -a _suffix_toks <<<"$(printf '%s' "$COMMAND" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g')"
+  for _t in "${_suffix_toks[@]}"; do
+    echo "$_t" | grep -qEi "$_SUFFIX_RE" || _PATH_RULES_CMD+="$_t "
+  done
 fi
 
 # 8. 秘密鍵・証明書ファイルへのアクセスをブロック (deny を ask より先に評価)
