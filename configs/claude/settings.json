@@ -506,7 +506,8 @@
     "filesystem": {
       "allowWrite": [
         "~/Library/Caches/mise",
-        "~/.local/state/vault-harness"
+        "~/.local/state/vault-harness",
+        "~/dotfiles/.git"
       ]
     },
     "excludedCommands": [
@@ -518,6 +519,7 @@
       "pnpm *",
       "yarn *",
       "git push *",
+      "git pull *",
       "harness *",
       "herdr *"
     ]
