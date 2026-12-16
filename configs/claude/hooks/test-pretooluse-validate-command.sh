@@ -116,7 +116,7 @@ check deny "git push origin --force-with-lease=feat/foo:$SHA \\+feat/foo"
 # lease の対象でない ref もまとめて強制更新する
 check deny "git push --mirror --force-with-lease=feat/foo:$SHA origin"
 check deny "git -c remote.origin.mirror=true push --force-with-lease=feat/foo:$SHA origin"
-# 引用符・`\` を使うと、そのまま通る force 系の形があった
+# git は引用符と `\` を外して option を読むので、外した形も deny する
 check deny "git push '-f' origin foo"
 check deny 'git push "-f" origin foo'
 check deny "git push -'f' origin foo"
@@ -127,9 +127,26 @@ check deny "git push --for'ce' origin foo"
 # --mirror は remote の全 ref を強制更新し、ローカルに無い ref を削除する
 check deny 'git push --mirror origin'
 check deny 'git push --mirror'
-# 通常の push と、引用符を含むだけの正常系は変えない
+# push の後ろは、英数字と ._/:=@~^+ だけの語と知っている option に限る。それ以外は force の書き方を決められない
+check deny "git push \$'-f' origin foo"
+check deny 'git push {-f,} origin foo'
+check deny "$(printf 'git push --for\\\nce origin foo')"
+check deny "$(printf 'git push -\\\nf origin foo')"
+check deny "$(printf 'git pu\\\nsh -f origin foo')"
+check deny 'git push --mirr origin'
+check deny 'git push --mi origin'
+check deny 'git -c remote.origin.mirror=true push origin'
+check deny "git push origin 'feat/foo'"
+check deny 'git push origin "$B"'
+check deny 'git push --unknown-option origin foo'
+# 通常の push は変えない
 check allow 'git push origin feat/foo'
-check allow "git push origin 'feat/foo'"
+check allow 'git push origin feat/--mirror-docs'
+check allow 'git push origin feat/foo 2>&1'
+check allow 'git push origin HEAD:refs/heads/feat/foo'
+check allow 'git push --set-upstream origin feat/foo'
+check allow 'git -C /tmp/wt push origin feat/foo'
+check allow 'git stash push -m wip'
 check allow 'git push -u origin feat/foo'
 check allow 'git push --tags'
 check allow "git commit -m 'fix -f flag' && git push origin foo"
@@ -172,7 +189,16 @@ check deny 'git branch -D foo && gawk -i inplace 1 f'
 check deny 'rm -r x && cat ~/.ssh/id_rsa'
 check ask 'git branch -D foo && rm -r x'
 
-# --- git diff --no-index は秘密のパスも読む ---
+# --- git diff は作業ツリーの外のパスも読む (--no-index が無くても、引用符で書いても) ---
+check ask 'git diff /dev/null ~/.aws/credentials'
+check ask "git diff '--no-index' ~/.aws/credentials /dev/null"
+check ask 'git diff "--no-index" /dev/null .env'
+check ask 'git diff --no-in\dex /dev/null ~/.aws/credentials'
+check ask 'git diff --no-index ~/.aws/credentials x.pub'
+check allow 'echo --no-index .env'
+check allow 'git diff'
+check allow 'git diff --stat'
+check allow 'git diff main..feat/foo'
 check ask 'git diff --no-index ~/.aws/credentials /dev/null'
 check ask 'git diff --no-index /dev/null .env'
 check ask 'git diff --no-index /dev/null ~/.kube/config'
@@ -428,7 +454,7 @@ check_cwd ask "$on_main" 'git add x && git commit -q && git push 2>&1 | tail -1'
 check_cwd ask "$on_feat" "git -C $on_main push"
 check_cwd ask "$on_feat" 'git -C ../main push'
 check_cwd ask "$on_feat" 'git push --all origin'
-check_cwd ask "$on_main" "git push origin 'HEAD'"
+check_cwd deny "$on_main" "git push origin 'HEAD'"
 check_cwd ask "$on_main" '\git push'
 check_cwd ask "$on_feat" "git -C $push_tmp -C main push"
 check_cwd ask "$on_main" "$(printf 'git status\ngit push')"

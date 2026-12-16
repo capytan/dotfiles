@@ -51,6 +51,12 @@ bash が double quote 内 / unquoted heredoc 本文で**実行**を起こせる�
 
 settings.json には意味の重複する行 (`.env*` と `**/.env*`、deny 側の `Edit()`) が残っており、表は現状をそのまま記述している。整理するときは kind の定義ごと変える。
 
+## git push と git diff は許可リストで読む
+
+force push の書き方は列挙できない (`$'-f'`、`{-f,}`、`--mirr`、語の途中の行継続など、足すたびに次が見つかった)。先頭が `git` の segment は、push の後ろの語が `[[:alnum:]._/:=@~^+<>-]` だけで、知っている option だけなら通常の判定に回し、それ以外は deny する。`push` の前の global option は `-c remote.*.mirror|push=` だけ deny する。引用符や変数で書いた refspec は、通常の push でも deny になる。
+
+`git diff` は `_skip_path_rules` に含めない。2 つのパスの片方が作業ツリーの外なら、`--no-index` が無くても作業ツリーの外のファイルを読むため。`.pub` などの suffix の除外も `git diff` には効かせない。
+
 ## 残る既知の false positive
 
 `git` / `gh` 以外のコマンドのフラグ値に危険な literal を書くと deny される（`printf '%s' 'git push --force'` 等）。これは意図的なトレードオフ。回避は heredoc (`cat <<'EOF'`) かファイル経由。
