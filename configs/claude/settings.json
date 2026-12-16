@@ -517,7 +517,9 @@
       "npx *",
       "pnpm *",
       "yarn *",
-      "git push *"
+      "git push *",
+      "harness *",
+      "herdr *"
     ]
   },
   "spinnerVerbs": {
