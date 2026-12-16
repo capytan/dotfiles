@@ -686,6 +686,21 @@ check allow 'git log --oneline -5 | head'
 check allow 'git log --oneline -- .env.example'
 check allow 'git stash push -m wip'
 check allow 'git push -o ci.skip origin feat/foo'
+check allow 'rg -n "git push" configs/claude/hooks/'
+check allow 'grep -n "git push" README.md'
+check allow "printf '%s\n' \"git push\""
+check allow 'echo "run git push later"'
+check allow 'harness notify manager --from w --text "git push した"'
+check allow 'git add -A && npm run push'
+check allow 'git add -A && bun run push'
+check allow 'git status && mise run push'
+check allow 'git tag v1 && docker push foo:v1'
+check allow 'git log -1 && docker push foo:v1'
+check allow 'git log --oneline | grep push'
+check allow 'git diff | grep -w push'
+check allow 'git status && echo push'
+check allow 'CODEX_HOME=/tmp/c git push origin feat/foo'
+check allow 'git stash push -m wip && git pull --rebase && git stash pop'
 
 # --- rule 0: bypass 回帰 ---
 # 除去方式の初版 (PR #32) で確認された bypass。いずれも「除去して良いか」の判定が

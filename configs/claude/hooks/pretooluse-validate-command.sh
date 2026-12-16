@@ -328,24 +328,44 @@ _skip_q() {
 }
 
 _strict_push_check() {
-  local segs seg t c v w i j n seen dashdash saw=0 cfgwrite=0 gitseen=0 pushwords=0
+  local segs seg t c v w i j n seen dashdash saw=0 cfgwrite=0 gitseen pushwords=0 carry=0 incarry counted sq dq
   local -a toks
   segs=${_COMMAND_JOINED//[$_SEGMENT_SEP_CLASS()]/$'\n'}
   while IFS= read -r seg; do
     read -r -a toks <<<"$seg"
     n=${#toks[@]}
     i=0
+    incarry=$carry
+    counted=$carry
+    carry=0
     while [ "$i" -lt "$n" ]; do
       t=${toks[$i]//[\'\"\\]/}
       case "$t" in
         [A-Za-z_]*=*) j=$((i + 1)); _skip_q "${toks[$i]}"; i=$j ;;
-        -u | -C | -S | -P) i=$((i + 2)) ;;
+        -u | -C | -P) i=$((i + 2)) ;;
         '!' | '{' | '}' | if | then | elif | else | while | until | do | time | command | exec | builtin | nohup | env | -*) i=$((i + 1)) ;;
         *) break ;;
       esac
     done
     [ "$i" -lt "$n" ] || continue
     c=${toks[$i]//[\'\"\\]/}
+    # push の語を数えるのは、先頭が git か列挙したラッパーの segment だけ。
+    # grep / rg / echo / npm / docker などの引数の push は git の push ではない。
+    # 前の segment の引用符が閉じていなければ、区切りが引用符の中にあったので続きとして数える
+    case "${c##*/}" in
+      git | nice | timeout | sudo | stdbuf | caffeinate | xargs | sh | bash | zsh | dash | eval | env | command | exec | nohup | time | builtin) counted=1 ;;
+    esac
+    if [ "$counted" = 1 ]; then
+      sq=${seg//[^\']/}
+      dq=${seg//[^\"]/}
+      if [ $(((${#sq} % 2) + (${#dq} % 2))) -gt 0 ]; then carry=$((1 - incarry)); else carry=$incarry; fi
+      gitseen=$incarry
+      for t in "${toks[@]:$i}"; do
+        t=${t//[\'\"\\]/}
+        [ "${t##*/}" = git ] && gitseen=1
+        [ "$gitseen" = 1 ] && [ "$t" = push ] && pushwords=$((pushwords + 1))
+      done
+    fi
     case "$c" in
       *'$'* | *'*'* | *'?'* | *'['* | *'{'* | *'~'*)
         [[ " ${seg//[\'\"\\]/} " =~ [[:space:]]push[[:space:]] ]] && _PUSH_UNKNOWN=1
@@ -412,16 +432,14 @@ _strict_push_check() {
     fi
   done <<<"$segs"
   # segment の切り方や先頭の語を読み違えると、push が読まれないまま残る。
-  # git の後ろに現れる push の語の数が、読めた push の数より多ければ止める
+  # 数えた push の語が、読めた push の数より多ければ止める
   # (nice / sudo / xargs / sh -c / eval 経由、引用符の中の区切り、変数の代入値の空白など)
-  for w in ${_JOINED_UNQUOTED//[$_SEGMENT_SEP_CLASS()]/ }; do
-    [ "${w##*/}" = git ] && gitseen=1
-    [ "$gitseen" = 1 ] && [ "$w" = push ] && pushwords=$((pushwords + 1))
-  done
   [ "$pushwords" -gt "$saw" ] && _PUSH_UNKNOWN=1
   # 設定は引用符・環境変数・別の segment で足せる。push があれば、設定を変えうる形ごと止める
   if [ "$saw" -gt 0 ]; then
-    case "$_JOINED_UNQUOTED" in *GIT_CONFIG* | *HOME=* | *GIT_DIR=*) _PUSH_UNKNOWN=1 ;; esac
+    for w in ${_JOINED_UNQUOTED//[$_SEGMENT_SEP_CLASS()]/ }; do
+      case "$w" in GIT_CONFIG*=* | HOME=* | XDG_CONFIG_HOME=* | GIT_DIR=*) _PUSH_UNKNOWN=1 ;; esac
+    done
     [ "$_CFG_WRITE" = 1 ] && _PUSH_UNKNOWN=1
     case "$_COMMAND_JOINED" in *'`'*) _PUSH_UNKNOWN=1 ;; esac
   fi
