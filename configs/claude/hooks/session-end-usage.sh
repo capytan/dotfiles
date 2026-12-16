@@ -9,6 +9,8 @@
 
 set -euo pipefail
 
+. "$(dirname "$0")/lib-hook-common.sh"
+
 CACHE_FILE="${HOME}/.cache/claude-usage.txt"
 
 mkdir -p "$(dirname "$CACHE_FILE")"
@@ -18,7 +20,7 @@ mkdir -p "$(dirname "$CACHE_FILE")"
 # period はローカル日付なので `date +%Y-%m-%d` と直接比較できる。
 aggregate_with_ccusage() {
     command -v npx >/dev/null 2>&1 || return 1
-    command -v jq  >/dev/null 2>&1 || return 1
+    [ -n "$JQ_BIN" ] || return 1
 
     local output
     output=$(npx --yes ccusage@latest daily --json 2>/dev/null) || return 1

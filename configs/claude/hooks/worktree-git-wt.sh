@@ -11,6 +11,8 @@ if ! command -v git-wt &>/dev/null; then
   exit 0
 fi
 
+. "$(dirname "$0")/lib-hook-common.sh"
+
 input=$(cat)
 
 # Debug logging (enable with DEBUG_WT=1)
