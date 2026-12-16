@@ -598,6 +598,45 @@ check deny 'gh pr create --body "safe" ; rm -rf /tmp/x'
 # -c はインタプリタに渡す文字列なので除去対象外
 check deny 'bash -c "rm -rf /data"'
 
+# --- 先頭以外の git、設定の書き方、text-only の bypass (segment の実際のコマンド名で読む) ---
+check deny 'GIT_TRACE=0 git push $'"'"'-f'"'"' origin foo'
+check deny 'command git push $'"'"'-f'"'"' origin foo'
+check deny '\git push $'"'"'-f'"'"' origin foo'
+check deny '/usr/bin/git push $'"'"'-f'"'"' origin foo'
+check deny 'env git push {-f,} origin foo'
+check deny '(git push $'"'"'-f'"'"' origin foo)'
+check deny '{ git push $'"'"'-f'"'"' origin foo; }'
+check deny 'if git push $'"'"'-f'"'"' origin foo; then :; fi'
+check deny '! git push $'"'"'-f'"'"' origin foo'
+check deny "git 'push' \$'-f' origin foo"
+check deny "git pu''sh \$'-f' origin foo"
+check deny 'git -C "/tmp/a b" push $'"'"'-f'"'"' origin foo'
+check deny 'git --git-dir .git push {-f,} origin foo'
+check deny 'git -c alias.p=push p {-f,} origin foo'
+check deny 'git push origin `echo +main`'
+check deny '/usr/bin/git push --mirr origin'
+check deny "git 'push' --mirr origin"
+check deny 'git -c remote.origin.Mirror=true push origin'
+check deny 'git -c remote.origin.mirror push origin'
+check deny 'git --config-env=remote.origin.mirror=X push origin'
+check deny 'git --config-env remote.origin.mirror=X push origin'
+check deny 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true git push origin'
+check ask 'git d\iff --no-index ~/.aws/credentials x.pub'
+check ask 'git log -1 && cat ~/.aws/credentials'
+check ask 'git log -1; cat .env'
+check ask 'git commit -F ~/.aws/credentials'
+check ask 'git tag -F ~/.aws/credentials v1'
+check ask 'git blame --contents ~/.aws/credentials README.md'
+check allow 'git push origin feat/foo'
+check allow 'git push -u origin feat/foo 2>&1'
+check allow 'git -C /tmp/a push origin feat/foo'
+check allow 'git -C "/tmp/a b" push origin feat/foo'
+check allow 'git diff HEAD~1 -- README.md'
+check allow 'git log --oneline -5 2>&1'
+check allow 'git commit -m "fix: update .env handling"'
+check allow 'git branch -d feat/foo'
+check allow 'git -c user.name=x commit -m msg'
+
 # --- rule 0: bypass 回帰 ---
 # 除去方式の初版 (PR #32) で確認された bypass。いずれも「除去して良いか」の判定が
 # bash の実際の挙動とズレ、ゲートが黙って開いた (silent allow)。削らないこと

@@ -55,6 +55,10 @@ settings.json には意味の重複する行 (`.env*` と `**/.env*`、deny 側�
 
 force push の書き方は列挙できない (`$'-f'`、`{-f,}`、`--mirr`、語の途中の行継続など、足すたびに次が見つかった)。先頭が `git` の segment は、push の後ろの語が `[[:alnum:]._/:=@~^+<>-]` だけで、知っている option だけなら通常の判定に回し、それ以外は deny する。`push` の前の global option は `-c remote.*.mirror|push=` だけ deny する。引用符や変数で書いた refspec は、通常の push でも deny になる。
 
+segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対パス・括弧や `if` などを外した実際のコマンド名で読む。コマンド名やサブコマンドに `$` や glob があって読めない形は、push の語があれば deny する。`-c` / `--config-env` の mirror・push・alias の設定は大文字小文字を区別せず、`=` の無い形も止める。`GIT_CONFIG_*` の環境変数がある push も止める。
+
+`_skip_path_rules` は 1 segment (`2>&1` は除く) で、`-F` / `--file` / `--contents` / `-t` / `--template` を含まない形だけに効く。`commit -F` などは text-only の subcommand でも任意のファイルを読むため。
+
 `git diff` は `_skip_path_rules` に含めない。2 つのパスの片方が作業ツリーの外なら、`--no-index` が無くても作業ツリーの外のファイルを読むため。`.pub` などの suffix の除外も `git diff` には効かせない。
 
 ## 残る既知の false positive
