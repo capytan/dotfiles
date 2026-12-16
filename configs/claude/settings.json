@@ -496,7 +496,12 @@
         "static.crates.io",
         "index.crates.io"
       ],
-      "allowLocalBinding": true
+      "allowLocalBinding": true,
+      "allowUnixSockets": [
+        "~/.config/herdr/herdr.sock",
+        "/tmp/cc-socks",
+        "/private/tmp/cc-socks"
+      ]
     },
     "filesystem": {
       "allowWrite": [
