@@ -946,5 +946,30 @@ for _c in $(sed -n 's/^_SANDBOX_EXCLUDED_CMDS=" \(.*\) "$/\1/p' "$HOOK"); do
   check_eq "rule 13: $_c は excludedCommands にある" 1 "$(jq --arg c "$_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
 done
 
+# --- rule 14: excludedCommands のコマンドに dangerouslyDisableSandbox を付けた Bash ---
+check_unsandboxed() {
+  check_raw "$1" "rule 14: $2" "$(jq -nc --arg c "$2" '{tool_name: "Bash", tool_input: {command: $c, dangerouslyDisableSandbox: true}}')"
+}
+check_unsandboxed deny 'gh pr create --draft --title t --body-file b.md'
+check_unsandboxed deny 'harness notify manager --text "done"'
+check_unsandboxed deny 'herdr pane list'
+check_unsandboxed deny 'git push -u origin feature'
+check_unsandboxed deny 'git pull --rebase'
+check_unsandboxed allow 'python3 -m unittest'
+check_unsandboxed allow 'git branch -u origin/feature'
+check_unsandboxed allow 'git push origin feature > out.txt'
+check_unsandboxed allow 'git pull && make'
+check_unsandboxed allow 'git push'
+# リダイレクトと $(...) は rule 13 がつなぎに数えないが、除外の前方一致には外れて sandbox の中で動く
+check_unsandboxed allow 'gh api repos/a/b > out.json'
+check_unsandboxed allow 'gh pr view 1 2>/dev/null'
+check_unsandboxed allow 'gh pr diff 1 2>&1'
+check_unsandboxed allow 'herdr pane list > x'
+check_unsandboxed allow 'harness notify manager --text x < in.txt'
+check_unsandboxed allow 'gh pr create --body "$(cat b.md)"'
+for _c in push pull; do
+  check_eq "rule 14: git $_c は excludedCommands にある" 1 "$(jq --arg c "git $_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

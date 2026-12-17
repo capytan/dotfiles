@@ -136,7 +136,6 @@
       "WebFetch(domain:medium.com)",
       "Bash(printf *)",
       "Skill(commit-commands:commit)",
-      "Skill(dig:dig)",
       "Skill(code-review:code-review)",
       "Read(~/.claude/*.md)",
       "Read(~/.claude/skills/**)",
