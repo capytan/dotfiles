@@ -975,6 +975,23 @@ if [ "$(printf '%s' "$_ORIG_COMMAND" | wc -c)" -le 8192 ] && [[ "$_ORIG_COMMAND"
   fi
 fi
 
+# 14. excludedCommands のコマンドを単独で実行するのに dangerouslyDisableSandbox を付けた Bash を deny
+# - 除外したコマンドは付けなくても sandbox の外で動く。付けると ask rule の
+#   Bash(dangerouslyDisableSandbox:true) に当たり、要らない承認ダイアログが出る
+# - リダイレクトや引用符の中の $(...) があると除外の前方一致に外れ、sandbox の中で動いて失敗するので、
+#   その形はフラグが要る。引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す
+# - jq はキーが入力にあるときだけ実行する (全 Bash の hot path なので)
+if [[ "$INPUT" == *'"dangerouslyDisableSandbox"'* ]] &&
+  [ "$(printf '%s' "$INPUT" | jq -r '.tool_input.dangerouslyDisableSandbox // false' 2>/dev/null)" = "true" ]; then
+  _sb_cmd=""
+  if [[ "$_ORIG_COMMAND" =~ ^[[:space:]]*(harness|gh|herdr|git[[:space:]]+push|git[[:space:]]+pull)[[:space:]]+[^\;\&\|\<\>\$\`\(\)[:space:]][^\;\&\|\<\>\$\`\(\)]*$ ]] && [[ "$_ORIG_COMMAND" != *$'\n'* ]]; then
+    _sb_cmd=${BASH_REMATCH[1]}
+  fi
+  if [ -n "$_sb_cmd" ]; then
+    deny "$_sb_cmd は sandbox の excludedCommands にあり、dangerouslyDisableSandbox を付けなくても sandbox の外で動きます。付けると承認ダイアログが出るので、dangerouslyDisableSandbox を外して同じコマンドを実行し直してください。"
+  fi
+fi
+
 if [ -n "$_lease_branch" ]; then
   ask "git push --force-with-lease でリモートのブランチ ($_lease_branch) を書き換えます。rebase した自分だけの PR を作り直すときに使う形で、リモートの先頭が指定の SHA のときだけ書き換わります。そのブランチに他の人の commit が無く、SHA がリモートの今の先頭か確認の上で承認してください。"
 fi
