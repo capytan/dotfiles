@@ -7,7 +7,6 @@ ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$ROOT" || exit 0
 
 paths=(configs/claude/hooks configs/claude/settings.json)
-# origin/main が無いときは HEAD と比べる
 base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
 changes=$(
   git diff "$base" -- "${paths[@]}"
