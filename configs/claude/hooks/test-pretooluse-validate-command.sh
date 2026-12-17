@@ -789,7 +789,7 @@ check allow "$hd_interpreter_path"
 # 複数フラグ: 2 個目以降も処理されること
 check allow 'gh pr create --title "x" --body "rm -rf /y"'
 # segment 先頭が git / gh なら前置きがあっても救う
-check allow 'cd x && gh pr create --body "rm -rf /y"'
+check allow 'cd x && git commit -m "rm -rf /y"'
 # 値の中の区切り文字で segment 判定が壊れないこと
 check allow 'gh pr create --body "cleanup: rm -rf /a && rm -rf /b"'
 # `=` 形式の値
@@ -905,6 +905,46 @@ check_eq 'xpg_echo: \c を含む rm -rf は deny' deny \
   "$("$HOOK_BASH" -O xpg_echo "$HOOK" <<<"$_xpg_json" | jq -r '.hookSpecificOutput.permissionDecision')"
 check_eq 'POSIXLY_CORRECT (macOS の /bin/bash 3.2 でだけ POSIX モードの echo になる): \c を含む rm -rf は deny' deny \
   "$(POSIXLY_CORRECT=1 /bin/bash "$HOOK" <<<"$_xpg_json" | jq -r '.hookSpecificOutput.permissionDecision')"
+
+# --- rule 13: excludedCommands のコマンドをほかとつないだ Bash ---
+check deny 'cd x && gh pr view 1'
+check deny 'gh pr view 1 && echo done'
+check deny 'gh pr view 1; echo done'
+check deny 'gh pr view 1 || true'
+check deny 'gh pr list | head'
+check deny 'echo x | harness notify manager'
+check deny 'X=1 harness req event t'
+check deny 'FOO="a b" gh pr view 1'
+check deny 'cd x
+harness req event t'
+check deny "$(printf 'harness req event t --text a <<EOF\nbody\nEOF')"
+check deny 'echo $(gh pr view 1)'
+check deny 'herdr pane list && echo ok'
+check allow 'harness notify manager --text "a; b && c | d"'
+check allow "gh pr list --jq '.[] | .x'"
+check allow 'gh pr view 1 2>&1'
+check allow 'gh pr view 1 &>/dev/null'
+check allow 'gh pr create --body "$(cat <<'"'"'EOF'"'"'
+a; b
+EOF
+)"'
+check allow 'harness req event t --text "x" --report r.md'
+check allow 'git status && echo gh'
+check allow 'echo harness; ls'
+check allow "$(printf 'cat <<EOF\ngh x; harness y\nEOF')"
+check allow "$(printf 'gh pr create --title t --body "$(cat <<'"'"'EOF'"'"'\n実行例は "foo; bar" です\n- `--text "a; b && c | d"` は単独\nEOF\n)"')"
+check allow 'gh pr view 1 # 確認後; 次へ'
+check allow 'gh pr diff 1 >| out.txt'
+check allow "$(printf 'cat <<EOF\n  EOF\ngh pr view 1\nEOF')"
+check deny 'command gh pr view 1 | head'
+check deny "$(printf 'cd x && \\\n gh pr view 1')"
+check deny "$(printf 'echo a\n  # c\ngh pr view 1; echo done')"
+# 長いコマンドは読まない (hook の timeout で全 Bash が止まるのを避ける)
+_long=$(printf 'x%.0s' $(seq 1 9000))
+check allow "gh pr view 1 --jq .$_long && echo done"
+for _c in $(sed -n 's/^_SANDBOX_EXCLUDED_CMDS=" \(.*\) "$/\1/p' "$HOOK"); do
+  check_eq "rule 13: $_c は excludedCommands にある" 1 "$(jq --arg c "$_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
+done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

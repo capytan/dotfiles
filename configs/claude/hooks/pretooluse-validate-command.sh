@@ -40,6 +40,7 @@ if [ "$TOOL_NAME" != "Bash" ]; then
 fi
 
 COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
+_ORIG_COMMAND=$COMMAND
 _NOTE_HD=0
 _NOTE_SUBST=0
 _STRIPPED=""
@@ -780,6 +781,199 @@ case "$COMMAND" in
     esac
     ;;
 esac
+
+# 13. sandbox.excludedCommands のコマンドをほかのコマンドとつないだ Bash を deny
+# - ask でなく deny にするのは、ダイアログを出さずにエージェントへやり直させるため
+# - settings.json を実行時に読むと、読めないときに全コマンドが止まるので表で持つ。
+#   excludedCommands にあることはテストが照合する
+# - 区切りは引用符の外だけを見る。引用符の中の `$(cat <<'EOF' ...)` は読まない
+_SANDBOX_EXCLUDED_CMDS=" harness gh herdr "
+
+_cw_end_word() {
+  [ "$started" = 1 ] || return 0
+  segnon=1
+  if [ -z "$head" ]; then
+    if [[ "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+      assign=1
+    else
+      case "$word" in command | time | exec | nohup | builtin) ;; *) head=$word ;; esac
+    fi
+  fi
+  word=""
+  started=0
+}
+
+_cw_end_seg() {
+  local h
+  _cw_end_word
+  if [ "$segnon" = 1 ]; then
+    nseg=$((nseg + 1))
+    h=${head//[\'\"\\]/}
+    h=${h##*/}
+    if [ -z "$hit" ] && [ -n "$h" ]; then
+      case "$_SANDBOX_EXCLUDED_CMDS" in *" $h "*) hit=$h; hitassign=$assign ;; esac
+    fi
+  fi
+  head="" assign=0 segnon=0
+}
+
+_cw_read_delim() {
+  local j t="" ch
+  j=$((i + 2))
+  dash=0
+  if [ "${s:j:1}" = '-' ]; then dash=1; j=$((j + 1)); fi
+  while [ "${s:j:1}" = ' ' ] || [ "${s:j:1}" = $'\t' ]; do j=$((j + 1)); done
+  while [ "$j" -lt "$n" ]; do
+    ch=${s:j:1}
+    case "$ch" in [[:space:]] | ';' | '|' | '&' | '(' | ')' | '<' | '>') break ;; esac
+    t+=$ch
+    j=$((j + 1))
+  done
+  delim=${t//[\'\"\\]/}
+  i=$j
+}
+
+_cw_skip_body() {
+  local line
+  i=$((i + 1))
+  while [ "$i" -lt "$n" ]; do
+    line=${s:i}
+    line=${line%%$'\n'*}
+    i=$((i + ${#line} + 1))
+    if [ "$dash" = 1 ]; then
+      while [ "${line:0:1}" = $'\t' ]; do line=${line:1}; done
+    fi
+    [ "$line" = "$delim" ] && break
+  done
+  delim=""
+}
+
+_chained_excluded_cmd() {
+  local s=$_ORIG_COMMAND n=${#_ORIG_COMMAND} i=0 c nx q="" word="" started=0 sub=0 dash=0 line
+  local head="" assign=0 segnon=0 nseg=0 sep="" hit="" hitassign=0 delim="" heredoc=0
+  while [ "$i" -lt "$n" ]; do
+    c=${s:i:1}
+    nx=${s:i+1:1}
+    if [ -n "$q" ]; then
+      word+=$c
+      if [ "$q" = '"' ]; then
+        if [ "$c" = '\' ]; then
+          word+=$nx
+          i=$((i + 2))
+          continue
+        elif [ "$c" = '$' ] && [ "$nx" = '(' ]; then
+          sub=$((sub + 1))
+          word+=$nx
+          i=$((i + 2))
+          continue
+        elif [ "$sub" -gt 0 ]; then
+          if [ "$c" = ')' ]; then
+            sub=$((sub - 1))
+          elif [ "$c" = '<' ] && [ "$nx" = '<' ] && [ "${s:i+2:1}" != '<' ]; then
+            _cw_read_delim
+            continue
+          elif [ "$c" = $'\n' ] && [ -n "$delim" ]; then
+            _cw_skip_body
+            continue
+          fi
+        elif [ "$c" = '"' ]; then
+          q=""
+        fi
+      elif [ "$c" = "$q" ]; then
+        q=""
+      fi
+      i=$((i + 1))
+      continue
+    fi
+    case "$c" in
+      '\')
+        if [ "$nx" = $'\n' ]; then
+          i=$((i + 2))
+          continue
+        fi
+        word+="$c$nx"
+        started=1
+        i=$((i + 2))
+        continue
+        ;;
+      '#')
+        if [ "$started" = 0 ]; then
+          line=${s:i}
+          line=${line%%$'\n'*}
+          i=$((i + ${#line}))
+          continue
+        fi
+        word+=$c
+        ;;
+      "'" | '"') q=$c; word+=$c; started=1 ;;
+      ' ' | $'\t') _cw_end_word ;;
+      $'\n')
+        _cw_end_seg
+        [ -n "$sep" ] || sep="改行"
+        if [ -n "$delim" ]; then
+          _cw_skip_body
+          continue
+        fi
+        ;;
+      ';' | '(' | ')' | '`') _cw_end_seg; [ -n "$sep" ] || sep=$c ;;
+      '|')
+        if [ "${s:i-1:1}" = '>' ]; then
+          word+=$c
+          started=1
+        else
+          _cw_end_seg
+          if [ "$nx" = '|' ]; then [ -n "$sep" ] || sep='||'; i=$((i + 1)); else [ -n "$sep" ] || sep='|'; fi
+        fi
+        ;;
+      '&')
+        if [ "${s:i-1:1}" = '>' ] || [ "${s:i-1:1}" = '<' ] || [ "$nx" = '>' ]; then
+          word+=$c
+          started=1
+        else
+          _cw_end_seg
+          if [ "$nx" = '&' ]; then [ -n "$sep" ] || sep='&&'; i=$((i + 1)); else [ -n "$sep" ] || sep='&'; fi
+        fi
+        ;;
+      '<')
+        if [ "$nx" = '<' ] && [ "${s:i+2:1}" = '<' ]; then
+          word+='<<<'
+          started=1
+          i=$((i + 3))
+          continue
+        elif [ "$nx" = '<' ]; then
+          _cw_read_delim
+          heredoc=1
+          _cw_end_word
+          continue
+        else
+          word+=$c
+          started=1
+        fi
+        ;;
+      *) word+=$c; started=1 ;;
+    esac
+    i=$((i + 1))
+  done
+  _cw_end_seg
+  [ -n "$hit" ] || return 0
+  if [ "$nseg" -gt 1 ]; then
+    printf '%s|%s' "$hit" "区切り $sep"
+  elif [ "$hitassign" = 1 ]; then
+    printf '%s|%s' "$hit" "先頭の変数の代入"
+  elif [ "$heredoc" = 1 ]; then
+    printf '%s|%s' "$hit" "heredoc"
+  fi
+}
+
+# 走査は長さの 2 乗で遅くなり、hook の timeout (onFailure: block) で全 Bash が止まる。
+# 長いコマンドは読まない (見逃しても除外が効かないだけで、deny は消えない)
+_CHAIN_CMD_RE='(^|[^[:alnum:]_.-])(harness|gh|herdr)([^[:alnum:]_-]|$)'
+if [ "$(printf '%s' "$_ORIG_COMMAND" | wc -c)" -le 8192 ] && [[ "$_ORIG_COMMAND" =~ $_CHAIN_CMD_RE ]]; then
+  _chain=$(_chained_excluded_cmd)
+  if [ -n "$_chain" ]; then
+    deny "sandbox の excludedCommands にある ${_chain%%|*} を、${_chain#*|} でほかのコマンドとつないでいます。つなぐと除外が効かず sandbox の中で動いて失敗し、承認ダイアログが出ます。${_chain%%|*} は単独の Bash で実行し、前後のコマンドは別の Bash に分けてください (cd は付けず、git -C や --repo などで場所を指定します)。"
+  fi
+fi
 
 if [ -n "$_lease_branch" ]; then
   ask "git push --force-with-lease でリモートのブランチ ($_lease_branch) を書き換えます。rebase した自分だけの PR を作り直すときに使う形で、リモートの先頭が指定の SHA のときだけ書き換わります。そのブランチに他の人の commit が無く、SHA がリモートの今の先頭か確認の上で承認してください。"

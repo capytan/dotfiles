@@ -70,3 +70,7 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 ## 変更するときは
 
 `configs/claude/hooks/test-pretooluse-validate-command.sh` の `rule 0: bypass 回帰` section は、確認済みの bypass を固定したもの。削らないこと。テストコマンド（bash 5 / `/bin/bash` 3.2）と CI の実行条件は root `CLAUDE.md` の Commands を参照。
+
+## excludedCommands のつなぎ (rule 13)
+
+`harness` / `gh` / `herdr` を `;` `&&` `||` `|` 改行・先頭の変数の代入・heredoc・`$(...)` でほかとつなぐと、sandbox.excludedCommands の前方一致に外れて sandbox の中で動き、失敗して承認ダイアログになる。deny にするとダイアログを出さずに単独実行へやり直させられる。引用符の外だけを読む（`--text "a; b"`、`--jq '.[] | .x'` は単独）。heredoc の本文は読み飛ばす。対象は表 `_SANDBOX_EXCLUDED_CMDS` で持ち、settings.json の excludedCommands にあることをテストが照合する（実行時に読むと、読めないとき全コマンドが止まる）。
