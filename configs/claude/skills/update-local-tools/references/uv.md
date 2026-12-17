@@ -39,8 +39,12 @@ bash "${SKILL_DIR:?}/scripts/pypi-releases.sh" <name>    # 直近 5 版と公開
 
 ```bash
 # <file> は手順 1 の URL の末尾（%2B は + に戻す）
-h=$(gh api repos/astral-sh/python-build-standalone/releases/tags/<tag> --jq '.assets[] | select(.name=="<file>") | .digest' | cut -d: -f2)
-gh api "repos/astral-sh/python-build-standalone/attestations/sha256:$h" --jq '.attestations | length'
+gh api repos/astral-sh/python-build-standalone/releases/tags/<tag> --jq '.assets[] | select(.name=="<file>") | .digest | split(":")[1]'
+```
+
+```bash
+# <sha256> は上の出力。gh は単独の Bash で実行する（変数の代入や | とつながない）
+gh api repos/astral-sh/python-build-standalone/attestations/sha256:<sha256> --jq '.attestations | length'
 ```
 
 ## 手順 4: uv tool の Python をそろえる
