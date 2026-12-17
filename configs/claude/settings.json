@@ -24,8 +24,6 @@
       "Bash(git log *)",
       "Bash(git diff *)",
       "Bash(git show *)",
-      "Bash(git branch *)",
-      "Bash(git switch *)",
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git fetch *)",
