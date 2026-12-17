@@ -332,6 +332,27 @@
       "~/dev"
     ]
   },
+  "autoMode": {
+    "environment": [
+      "$defaults",
+      "Source control: github.com/capytan and all repos under it",
+      "Trusted local paths: ~/ghq, ~/dev, ~/.herdr/worktrees, ~/.local/state/vault-harness"
+    ],
+    "soft_deny": [
+      "$defaults",
+      "Pushing to a repository's default branch (main, master, develop) needs an explicit request that names the branch",
+      "Running gh pr merge needs an explicit request that names the PR",
+      "Running terraform apply or terraform destroy needs an explicit request that names the target directory",
+      "Discarding uncommitted changes needs an explicit request that names the files: git restore, git checkout -- <path>, git checkout .",
+      "Running git stash drop or git stash clear needs an explicit request that names the stash",
+      "Publishing packages needs an explicit request that names the package: npm publish, cargo publish, gem push",
+      "Running docker push needs an explicit request that names the image"
+    ],
+    "hard_deny": [
+      "$defaults",
+      "Never read secret values out of a secrets store: aws secretsmanager get-secret-value, batch-get-secret-value, ssm get-parameter --with-decryption, or direct access to the Secrets Manager Agent daemon. Use {{resolve:secretsmanager:...}} with asm-exec instead"
+    ]
+  },
   "model": "opus",
   "enableAllProjectMcpServers": false,
   "enabledMcpjsonServers": [],
