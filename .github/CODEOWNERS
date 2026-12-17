@@ -1,3 +1,5 @@
 /configs/claude/hooks/ @capytan
 /configs/claude/settings.json @capytan
 /.github/ @capytan
+/.claude/hooks/ @capytan
+/.claude/settings.json @capytan
