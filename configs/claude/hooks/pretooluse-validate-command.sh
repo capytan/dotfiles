@@ -39,8 +39,6 @@ if [ "$TOOL_NAME" != "Bash" ]; then
   exit 0
 fi
 
-# command が無い・null・空文字は空コマンドとして allow。文字列以外や tool_input が object でないときは、
-# jq の失敗を空コマンドと取り違えて素通りさせないよう exit 1 で止める
 if ! COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input | if type == "object" then (.command | if . == null then "" elif type == "string" then . else error("command is not a string") end) else error("tool_input is not an object") end' 2>/dev/null); then
   echo "invalid hook input: tool_input.command is not a string" >&2
   exit 1
@@ -214,7 +212,6 @@ _reason_with_note() {
 }
 
 # deny 出力ヘルパ: 現行 Claude Code hook 契約 (hookSpecificOutput.permissionDecision) に準拠
-# jq が失敗して出力が空のまま exit 0 すると allow になるので、失敗したら exit 1 で止める
 _emit_json() {
   local out
   if ! out=$(jq -n --arg reason "$2" --arg decision "$1" '{
@@ -491,13 +488,27 @@ if [ "$_PUSH_FORCE" = 1 ] ||
     deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec / --mirror) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ、引用符・変数・リダイレクト・ほかのコマンドを付けずに git push --force-with-lease=<ブランチ>:<リモートの今の完全な SHA> origin <ブランチ>:refs/heads/<ブランチ> の形で push すれば確認に回ります。"
 fi
 
+# 引用符・行継続で語を割ると bash は割る前の語として実行する (`--ha""rd`、`r\<改行>m`)。割った語があるときだけ
+# 外したコピーも見る。`rg "sed" -i` のように語の外側を囲む引用符まで外すと、検索語がコマンド語になる。
+# コピーは新しく作らない (bash 3.2 は置換が遅い)
+_DEQ=$_JOINED_UNQUOTED
+_SPLIT_WORD_RE=$'[^[:space:]\'"\\\\][\'"\\\\]+[^[:space:]\'"\\\\]'
+_NL_SPLIT_RE=$'[^[:space:]]\\\\\n[^[:space:]]'
+_USE_DEQ=0
+if [[ "$_COMMAND_JOINED_FLAT" =~ $_SPLIT_WORD_RE ]] || [[ "$_ORIG_COMMAND" =~ $_NL_SPLIT_RE ]]; then _USE_DEQ=1; fi
+_cmd_grep() {
+  printf '%s\n' "$COMMAND" | grep -qE "$1" && return 0
+  [ "$_USE_DEQ" = 1 ] || return 1
+  printf '%s\n' "$_DEQ" | grep -qE "$1"
+}
+
 # 2. git reset --hard をブロック
-if printf '%s\n' "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\breset\b[^|;&`]*--hard\b'; then
+if _cmd_grep '\bgit\b[^|;&`]*\breset\b[^|;&`]*--hard\b'; then
   deny "git reset --hard はコミットされていない変更を失います。代わりに git stash でスタッシュするか、バックアップブランチを作成してください。"
 fi
 
 # 3. git clean -f をブロック
-if printf '%s\n' "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\bclean\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|--force\b)'; then
+if _cmd_grep '\bgit\b[^|;&`]*\bclean\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|--force\b)'; then
   deny "git clean -f は追跡されていないファイルを削除します。先に git clean -n でプレビューしてから、ユーザーに確認を求めてください。"
 fi
 
@@ -508,39 +519,39 @@ fi
 # - 同じ理由で、迂回経路 (update-ref) も同じ ask に載せる。片方だけ deny にすると gate が形骸化する
 # - branch: flag 位置 anchor 必須 (branch 名 feature-D-42 の false positive 回避)
 #   long/short 双方向 mix ((--delete + -f), (-d + --force) 等) を網羅
-if printf '%s\n' "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\bbranch\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*D[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*d[a-zA-Z]*f[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*d[a-zA-Z]*\b|(^|[[:space:]])(-[a-zA-Z]*d\b|--delete\b)[^|;&`]*[[:space:]](-[a-zA-Z]*f[a-zA-Z]*|--force\b)|(^|[[:space:]])(-[a-zA-Z]*f\b|--force\b)[^|;&`]*[[:space:]](-[a-zA-Z]*d[a-zA-Z]*|--delete\b))'; then
+if _cmd_grep '\bgit\b[^|;&`]*\bbranch\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*D[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*d[a-zA-Z]*f[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*d[a-zA-Z]*\b|(^|[[:space:]])(-[a-zA-Z]*d\b|--delete\b)[^|;&`]*[[:space:]](-[a-zA-Z]*f[a-zA-Z]*|--force\b)|(^|[[:space:]])(-[a-zA-Z]*f\b|--force\b)[^|;&`]*[[:space:]](-[a-zA-Z]*d[a-zA-Z]*|--delete\b))'; then
   ask "git branch の強制削除 (-D / -d -f / --delete --force) は未マージのコミットを失う可能性があります (reflog からは一定期間復元可能)。対象ブランチがマージ済みか確認の上で承認してください。"
 fi
 
 # git update-ref -d は branch -D と同じ ref 抹消。squash merge されたブランチの掃除で
 # エージェントが branch -D の代わりに使いがちなので、同じゲートに載せる
-if printf '%s\n' "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\bupdate-ref\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*d[a-zA-Z]*\b|--delete\b)'; then
+if _cmd_grep '\bgit\b[^|;&`]*\bupdate-ref\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*d[a-zA-Z]*\b|--delete\b)'; then
   ask "git update-ref -d は ref (branch / tag) を直接削除します。git branch -D と同等の破壊的操作です。対象 ref を確認の上で承認してください。"
 fi
 
 # worktree remove --force は未コミット変更を破壊する。reflog に残らない分 branch -D より
 # 危険なので、復元可能な branch -D にゲートを張るなら当然こちらにも張る
-if printf '%s\n' "$COMMAND" | grep -qE '\bgit\b[^|;&`]*\bworktree\b[^|;&`]*\bremove\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*\b|--force\b)'; then
+if _cmd_grep '\bgit\b[^|;&`]*\bworktree\b[^|;&`]*\bremove\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*\b|--force\b)'; then
   ask "git worktree remove --force は worktree 内の未コミット変更を破棄します。reflog では復元できません。対象 worktree に未保存の作業がないか確認の上で承認してください。"
 fi
 
 # 5. rm -rf をブロック (-rf, -fr, -R+f, --recursive + --force のあらゆる組み合わせ)
 # flag 位置 anchor 必須 (path 内の /var/log-f/ や data-r を flag と誤認しない)
-if printf '%s\n' "$COMMAND" | grep -qE '\brm\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\b|(^|[[:space:]])(-[rR]\b|--recursive\b)[^|;&`]*[[:space:]](-f\b|--force\b)|(^|[[:space:]])(-f\b|--force\b)[^|;&`]*[[:space:]](-[rR]\b|--recursive\b))'; then
+if _cmd_grep '\brm\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\b|(^|[[:space:]])(-[rR]\b|--recursive\b)[^|;&`]*[[:space:]](-f\b|--force\b)|(^|[[:space:]])(-f\b|--force\b)[^|;&`]*[[:space:]](-[rR]\b|--recursive\b))'; then
   deny "rm -rf は復元不可能なファイル削除です。個別ファイルを指定するか、ユーザーに明示的な確認を求めてください。"
 fi
 
 # 6. sed の in-place 編集をブロック
 # - `-i`, `-i.bak`, `-i ''`, `-iBAK` (GNU sed attached suffix), `--in-place` を網羅
 # - パイプ内の read-only 用途 (git log | sed ...) や `sed -n 1,5p` は許可
-if printf '%s\n' "$COMMAND" | grep -qE '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
+if _cmd_grep '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
   deny "sed の in-place 編集 (-i / -iSUFFIX / --in-place) の代わりに Edit ツールを使用してください。read-only な用途 (sed -n, cmd | sed ...) は許可されています。"
 fi
 
 # 7. gawk の in-place 編集をブロック
 # - `gawk -i inplace` (POSIX 形式), `gawk -iinplace` (attached optarg), `gawk --include inplace|=inplace` (long) を網羅
 # - read-only な awk (awk '{print}' file 等) は許可
-if printf '%s\n' "$COMMAND" | grep -qE '\b(g|n)?awk\b[[:space:]][^|;&`]*(-i[[:space:]]*inplace\b|--include([[:space:]]+|=)inplace\b)'; then
+if _cmd_grep '\b(g|n)?awk\b[[:space:]][^|;&`]*(-i[[:space:]]*inplace\b|--include([[:space:]]+|=)inplace\b)'; then
   deny "gawk -i inplace の代わりに Edit ツールを使用してください。read-only な awk は許可されています。"
 fi
 
@@ -648,16 +659,16 @@ fi
 # - find の -delete / -exec rm / -execdir rm (/bin/rm 等のパス付きも)。-exec grep 等は許可
 #   find は `-exec ... \;` の `;` を含むので、segment 境界から `;` を外す
 # - Homebrew の coreutils / findutils (grm / gfind) も拾う
-if printf '%s\n' "$COMMAND" | grep -qE '(^|[[:space:]/;&|(`])g?rm[[:space:]]([^|;&`]*[[:space:]])?(-[a-zA-Z]*[rR][a-zA-Z]*\b|--recursive\b)' &&
+if _cmd_grep '(^|[[:space:]/;&|(`])g?rm[[:space:]]([^|;&`]*[[:space:]])?(-[a-zA-Z]*[rR][a-zA-Z]*\b|--recursive\b)' &&
   ! printf '%s\n' "$COMMAND" | grep -qE '\bgit\b[^|;&`]*[[:space:]]rm[[:space:]][^|;&`]*--cached\b'; then
   ask "rm -r は再帰的にファイルを削除します。対象ディレクトリを確認の上で承認してください。"
 fi
-if printf '%s\n' "$COMMAND" | grep -qE '\bg?find\b[^|&`]*(^|[[:space:]])(-delete\b|-exec(dir)?[[:space:]]+([^[:space:]]*/)?g?rm\b)'; then
+if _cmd_grep '\bg?find\b[^|&`]*(^|[[:space:]])(-delete\b|-exec(dir)?[[:space:]]+([^[:space:]]*/)?g?rm\b)'; then
   ask "find の -delete / -exec rm はマッチしたファイルを削除します。先に -print で対象を確認の上で承認してください。"
 fi
 
 # 11. rimraf を確認 (ask)。npx / pnpm dlx 経由でも語として現れる
-if printf '%s\n' "$COMMAND" | grep -qE '\brimraf\b'; then
+if _cmd_grep '\brimraf\b'; then
   ask "rimraf は rm -rf と同じ再帰削除です。対象を確認の上で承認してください。"
 fi
 

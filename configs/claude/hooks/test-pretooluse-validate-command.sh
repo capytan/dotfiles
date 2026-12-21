@@ -813,6 +813,30 @@ check allow "$(printf 'echo hi\ngit commit -m "rm -rf /x"')"
 check deny "$(printf 'git commit -m "safe"\nrm -rf /x')"
 check deny "$(printf 'git status\nssh h -t "rm -rf /x"')"
 
+check deny 'git reset --ha""rd'
+check deny "git reset --ha''rd"
+check deny 'git reset --har\d'
+check deny 'r""m -rf /tmp/x'
+check deny 'git cl""ean -fd'
+check ask 'git branch -""D x'
+check ask 'r""m -r /tmp/x'
+check ask 'r\imraf dist'
+check deny 'sed -""i s/a/b/ f'
+check allow 'ls "my dir"'
+check allow 'git commit -m "fix: reset the parser"'
+check allow "jq -r '.a // \"x\"' file.json"
+check allow "$(printf 'cat <<'"'"'EOF'"'"'\nhello "world"\nEOF')"
+check allow 'git log --format="%h %s" -n 3'
+check allow 'rg "sed" -i src'
+check allow 'grep "rm" -r .'
+check allow "grep -E 'foo|rm' -r src"
+# 行継続で割った語
+check deny "$(printf 'git reset --ha\\\nrd')"
+check deny "$(printf 'r\\\nm -rf x')"
+# git rm --cached の除外は元の文字列だけで判定する。引用符で割った --cached で rm -r を通さない
+check ask 'git rm --ca""ched x; rm -r important'
+check allow 'git rm -r --cached x'
+
 # --- 対象外の入力 ---
 check_raw allow 'tool_name=Read' '{"tool_name": "Read", "tool_input": {"file_path": "/etc/passwd"}}'
 check_raw allow 'empty command' '{"tool_name": "Bash", "tool_input": {"command": ""}}'
@@ -901,7 +925,6 @@ printf '' | "$HOOK_BASH" "$HOOK" 2>/dev/null
 check_eq '空の入力は exit 1' 1 $?
 "$HOOK_BASH" "$HOOK" <<<'{}' 2>/dev/null
 check_eq 'tool_name の無い入力は exit 1' 1 $?
-# command を取る jq の失敗を空コマンドと取り違えない
 for _bad in '"rm -rf /"' 'null' '{"command":5}' '{"command":["rm"]}' '{"command":{"a":1}}'; do
   "$HOOK_BASH" "$HOOK" <<<"{\"tool_name\":\"Bash\",\"tool_input\":$_bad}" >/dev/null 2>&1
   check_eq "tool_input=$_bad は exit 1" 1 $?
@@ -910,7 +933,6 @@ done
 check_eq 'command の無い tool_input は exit 0' 0 $?
 "$HOOK_BASH" "$HOOK" <<<'{"tool_name":"Bash","tool_input":{"command":null}}' >/dev/null 2>&1
 check_eq 'command=null は exit 0' 0 $?
-# deny/ask の出力を作る jq が失敗しても、出力なしの exit 0 (= allow) にしない
 _FAILJQ_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failjq.XXXXXX")
 cp "$HOOK" "$(dirname "$HOOK")/lib-hook-common.sh" "$_FAILJQ_DIR/"
 sed -i.bak 's/^  "\$JQ_BIN" "\$@"$/  case " $* " in *" -n "*) return 3 ;; esac; "$JQ_BIN" "$@"/' "$_FAILJQ_DIR/lib-hook-common.sh"
