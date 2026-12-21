@@ -70,6 +70,8 @@ git -C ~/dotfiles status --short
 
 brew を対象に入れるときは、先に brew の収集を 1 回だけ流す（ask の承認が 1 回出る）。続けて全種類の収集を流す。
 
+`collect.sh` と `check.sh` は、Bash ツールの既定の timeout（120 秒）を超える（2026-12-21 は `collect.sh` が 120 秒超、全候補の `check.sh` が 2 分 15 秒）。超えると background に回り、終わるまで出力を読めない。どちらも Bash ツールの `timeout` を 600000 にして呼ぶ。
+
 ```bash
 bash ~/.claude/skills/update-local-tools/scripts/brew-collect.sh
 ```
