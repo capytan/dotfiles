@@ -39,7 +39,12 @@ if [ "$TOOL_NAME" != "Bash" ]; then
   exit 0
 fi
 
-COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
+# command が無い・null・空文字は空コマンドとして allow。文字列以外や tool_input が object でないときは、
+# jq の失敗を空コマンドと取り違えて素通りさせないよう exit 1 で止める
+if ! COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input | if type == "object" then (.command | if . == null then "" elif type == "string" then . else error("command is not a string") end) else error("tool_input is not an object") end' 2>/dev/null); then
+  echo "invalid hook input: tool_input.command is not a string" >&2
+  exit 1
+fi
 _ORIG_COMMAND=$COMMAND
 _NOTE_HD=0
 _NOTE_SUBST=0
@@ -209,14 +214,24 @@ _reason_with_note() {
 }
 
 # deny 出力ヘルパ: 現行 Claude Code hook 契約 (hookSpecificOutput.permissionDecision) に準拠
-deny() {
-  jq -n --arg reason "$(_reason_with_note "$1")" '{
+# jq が失敗して出力が空のまま exit 0 すると allow になるので、失敗したら exit 1 で止める
+_emit_json() {
+  local out
+  if ! out=$(jq -n --arg reason "$2" --arg decision "$1" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
-      permissionDecision: "deny",
+      permissionDecision: $decision,
       permissionDecisionReason: $reason
     }
-  }'
+  }') || [ -z "$out" ]; then
+    echo "jq failed to build the $1 output" >&2
+    exit 1
+  fi
+  printf '%s\n' "$out"
+}
+
+deny() {
+  _emit_json deny "$(_reason_with_note "$1")"
   exit 0
 }
 
@@ -228,13 +243,7 @@ ask() {
 }
 
 _emit_ask() {
-  jq -n --arg reason "$_ASK_REASON" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "ask",
-      permissionDecisionReason: $reason
-    }
-  }'
+  _emit_json ask "$_ASK_REASON"
 }
 
 # 設計原則:

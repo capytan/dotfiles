@@ -901,6 +901,28 @@ printf '' | "$HOOK_BASH" "$HOOK" 2>/dev/null
 check_eq '空の入力は exit 1' 1 $?
 "$HOOK_BASH" "$HOOK" <<<'{}' 2>/dev/null
 check_eq 'tool_name の無い入力は exit 1' 1 $?
+# command を取る jq の失敗を空コマンドと取り違えない
+for _bad in '"rm -rf /"' 'null' '{"command":5}' '{"command":["rm"]}' '{"command":{"a":1}}'; do
+  "$HOOK_BASH" "$HOOK" <<<"{\"tool_name\":\"Bash\",\"tool_input\":$_bad}" >/dev/null 2>&1
+  check_eq "tool_input=$_bad は exit 1" 1 $?
+done
+"$HOOK_BASH" "$HOOK" <<<'{"tool_name":"Bash","tool_input":{}}' >/dev/null 2>&1
+check_eq 'command の無い tool_input は exit 0' 0 $?
+"$HOOK_BASH" "$HOOK" <<<'{"tool_name":"Bash","tool_input":{"command":null}}' >/dev/null 2>&1
+check_eq 'command=null は exit 0' 0 $?
+# deny/ask の出力を作る jq が失敗しても、出力なしの exit 0 (= allow) にしない
+_FAILJQ_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failjq.XXXXXX")
+cp "$HOOK" "$(dirname "$HOOK")/lib-hook-common.sh" "$_FAILJQ_DIR/"
+sed -i.bak 's/^  "\$JQ_BIN" "\$@"$/  case " $* " in *" -n "*) return 3 ;; esac; "$JQ_BIN" "$@"/' "$_FAILJQ_DIR/lib-hook-common.sh"
+failjq_run() {
+  local out rc
+  out=$("$HOOK_BASH" "$_FAILJQ_DIR/$(basename "$HOOK")" <<<"$(jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')" 2>/dev/null)
+  rc=$?
+  echo "rc=$rc out=${out:+some}"
+}
+check_eq 'jq -n が失敗: deny のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git reset --hard')"
+check_eq 'jq -n が失敗: ask のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git branch -D x')"
+check_eq 'jq -n が失敗: 通常のコマンドは allow' 'rc=0 out=' "$(failjq_run 'git status')"
 rm -rf "$SHIM_DIR"
 # --- 壊れた入力: exit 1 で止まり、入力と jq のエラーが TMPDIR に残る ---
 _DIAG_DIR=$(mktemp -d)
