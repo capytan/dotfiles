@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# 使い方: check.sh [--full] [<name> ...]
+# 報道の確認（WebSearch）と、差分を読んで判定するのは呼んだ側が行う。
+# 168 時間未満で現行版に脆弱性の印も無い候補は、見送りが決まるので 2-2 の advisory だけを見る。
+# advisory を読んで現行版が影響を受けると分かった候補（修正版の例外）は、--full <name> で 2-3・2-4 も回す。
+# 落とした成果物は検証だけに使い、実行しない。
+set -uo pipefail
+. "$(dirname "$0")/lib.sh"
+
+TSV="$OUT/candidates.tsv"
+[ -s "$TSV" ] || { echo "candidates.tsv が無い。先に collect.sh を実行する" >&2; exit 1; }
+REPORT="$OUT/check.md"
+mkdir -p "$OUT/compare"
+case "$(uname -m)" in arm64) PLAT=darwin-arm64 ;; *) PLAT=darwin-amd64 ;; esac
+
+want() {
+  [ ${#NAMES[@]} -eq 0 ] && return 0
+  local n
+  for n in ${NAMES[@]+"${NAMES[@]}"}; do [ "$n" = "$1" ] && return 0; done
+  return 1
+}
+FULL_ALL=""
+if [ "${1:-}" = --full ]; then FULL_ALL=1; shift; fi
+NAMES=("$@")
+
+repo_advisories() {
+  gh api "repos/$1/security-advisories?per_page=10" \
+    --jq '.[] | "- \(.ghsa_id) \(.severity) \(.published_at[0:10]) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.patched_versions)")|join("; ")) — \(.summary)"' 2>&1 | head -10
+}
+
+eco_advisories() {
+  gh api "advisories?ecosystem=$1&affects=$2&per_page=10" \
+    --jq '.[] | "- \(.ghsa_id) \(.severity) \(.type) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.first_patched_version // .patched_versions)")|join("; ")) — \(.summary)"' 2>&1 | head -10
+}
+
+resolve_tag() {
+  local repo=$1 name=$2 v=$3 t
+  for t in "v$v" "$v" "$name-$v" "$name@$v" "release-$(echo "$v" | tr . -)" "$name-v$v"; do
+    if gh api "repos/$repo/git/ref/tags/$t" --silent 2>/dev/null; then echo "$t"; return; fi
+  done
+}
+
+show_compare() {
+  local repo=$1 cur=$2 new=$3 name=$4 f="$OUT/compare/$4.txt"
+  if ! bash "$SCRIPTS/compare-risky.sh" "$repo" "$cur" "$new" > "$f" 2>&1; then
+    echo "compare が失敗（$cur...$new）: $(tail -1 "$f")"
+    return
+  fi
+  local nfiles
+  nfiles=$(awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" | grep -c .)
+  echo "変更ファイル $nfiles 件$( [ "$nfiles" -ge 300 ] && echo '（上限の 300 件。危険箇所のみ確認になる）')。危険箇所に当たるファイル:"
+  awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" |
+    grep -E '(^|/)(\.github/workflows/|\.goreleaser\.ya?ml$|build\.rs$|setup\.py$|install[^/]*\.sh$|Makefile|configure(\.ac)?$|package\.json$|Cargo\.toml$|go\.mod$|pyproject\.toml$|requirements[^/]*\.txt$)' |
+    sed 's/^/  - /' | head -40
+  echo "SHA で固定していない uses:（追加行）"
+  awk '/^## workflows/{on=1;next} on' "$f" | grep -E '^\+.*uses: ' | grep -vE '@[0-9a-f]{40}|uses: *(\./|\$/)' | sed -E 's/^\+ *(- )?/  /' | sort -u | head -20
+  echo "workflow の差分のうち危険箇所に当たる行（uses: 以外、重複を除く）:"
+  awk '/^## workflows/{on=1;next} on' "$f" | grep -v 'uses: ' | awk '/^===/ || !seen[$0]++' |
+    awk '/^===/{h=$0; next} {if (h) {print "  " h; h=""} print "  " $0}' | head -40
+  echo "（全文: $f）"
+}
+
+attest_release_asset() {
+  local repo=$1 tag=$2 pat=$3 d a
+  d=$(mktemp -d)
+  if ! gh release download "$tag" -R "$repo" -p "$pat" -p '*checksums*' -p '*.sha256' -D "$d" >/dev/null 2>&1; then
+    echo "asset を落とせない（$pat）"; rm -f "$d"/*; rmdir "$d"; return
+  fi
+  for a in "$d"/*; do
+    case "$a" in *checksums*|*.sha256) continue ;; esac
+    local sum digest
+    sum=$(shasum -a 256 "$a" | awk '{print $1}')
+    # asset の名前は upstream が決めるので、jq の式に埋め込まず --arg で渡す。
+    digest=$(gh api "repos/$repo/releases/tags/$tag" | jq -r --arg n "$(basename "$a")" '.assets[] | select(.name==$n) | .digest // "null"')
+    echo "- $(basename "$a"): sha256=$sum API の digest=${digest#sha256:} $( [ "${digest#sha256:}" = "$sum" ] && echo 一致 || echo 不一致か無し)"
+    local sums
+    sums=$(find "$d" -maxdepth 1 \( -name '*checksums*' -o -name '*.sha256' \) -type f)
+    if [ -n "$sums" ]; then
+      echo "$sums" | xargs grep -hF "$sum" >/dev/null 2>&1 && echo "  checksums のファイル: 一致" || echo "  checksums のファイル: 不一致"
+    else
+      echo "  checksums のファイル: 無し"
+    fi
+    # 端末でないと gh attestation verify は成功の詳細を出さないので、signer は JSON から取る。
+    if gh attestation verify "$a" --repo "$repo" --format json --jq '.[0].verificationResult.signature.certificate.buildSignerURI' > "$d/.attest" 2>&1; then
+      echo "  attestation: 検証が通った（signer: $(head -1 "$d/.attest")）"
+    else
+      echo "  attestation: 通らない（$(tail -1 "$d/.attest")）"
+    fi
+  done
+  rm -f "$d"/* "$d"/.attest; rmdir "$d"
+}
+
+release_provenance() {
+  # asset の差し替えの印: updated_at が published_at より後、uploader が前の版と違う。
+  local repo=$1 tag=$2 prev=$3
+  gh api "repos/$repo/releases/tags/$tag" --jq '"author=\(.author.login) immutable=\(.immutable) published=\(.published_at)", (.assets[] | "  \(.name) uploader=\(.uploader.login) updated=\(.updated_at)")' 2>&1 | head -12
+  [ -n "$prev" ] && echo "前の版（$prev）の uploader: $(gh api "repos/$repo/releases/tags/$prev" --jq '[.assets[].uploader.login] | unique | join(",")' 2>&1)"
+}
+
+pypi_provenance() {
+  local name=$1 v=$2 file
+  file=$(curl -sf "https://pypi.org/pypi/$name/$v/json" |
+    jq -r '[.urls[] | select(.packagetype=="bdist_wheel" and (.filename|test("macosx.*arm64|py3-none-any")))] + [.urls[] | select(.packagetype=="sdist")] | .[0].filename // empty')
+  [ -z "$file" ] && { echo "PyPI のファイルが分からない"; return; }
+  local p
+  p=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/vnd.pypi.integrity.v1+json' "https://pypi.org/integrity/$name/$v/$file/provenance")
+  if [ "$p" = 200 ]; then
+    echo "provenance あり（$file）: $(curl -s -H 'Accept: application/vnd.pypi.integrity.v1+json' "https://pypi.org/integrity/$name/$v/$file/provenance" | jq -r '[.attestation_bundles[].publisher | "\(.kind) \(.repository // "") \(.workflow // "")"] | unique | join(", ")')"
+  else
+    echo "provenance なし（HTTP $p。PyPI の hash のみ）: $file"
+  fi
+}
+
+check_one() {
+  local kind=$1 name=$2 cur=$3 cand=$4 pub=$5 h=$6 repo=$7 marks=$8 full=1
+  if [ -z "$FULL_ALL" ] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
+  echo "## $kind $name: $cur → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
+  [ -z "$full" ] && echo "168 時間未満で現行版に脆弱性の印が無いので、現行版の advisory だけを見る"
+
+  echo "### advisory"
+  case "$repo" in
+    pypi:*) eco_advisories pip "${repo#pypi:}" ;;
+    npm:*) eco_advisories npm "${repo#npm:}" ;;
+    go:*) eco_advisories go "${repo#go:}" ;;
+    */*)
+      repo_advisories "$repo"
+      case "$kind" in gh-ext-*) eco_advisories go "github.com/$repo" ;; esac ;;
+    *) echo "upstream の repo が分からない（$repo）" ;;
+  esac
+  [ -z "$full" ] && return
+
+  echo "### 署名・checksum"
+  case "$kind" in
+    uv-self) attest_release_asset astral-sh/uv "$cand" "uv-aarch64-apple-darwin.tar.gz" ;;
+    mise-self) attest_release_asset jdx/mise "v$cand" "mise-v$cand-macos-arm64.tar.gz" ;;
+    mise-tool) echo "mise がインストール時に検証" ;;
+    uv-tool) pypi_provenance "${repo#pypi:}" "$cand" ;;
+    brew-formula|brew-dep) echo "bottle attestation（手順 4 で HOMEBREW_VERIFY_ATTESTATIONS=1）" ;;
+    brew-cask) echo "cask の sha256 を brew が照合する" ;;
+    gh-ext-precompiled)
+      local plat=$PLAT; echo "$marks" | grep -q Rosetta && plat=darwin-amd64
+      release_provenance "$repo" "$cand" "$cur"
+      attest_release_asset "$repo" "$cand" "*$plat" ;;
+    gh-ext-script|zeno) echo "署名なし（commit で固定）" ;;
+  esac
+
+  echo "### コード確認"
+  case "$kind" in
+    gh-ext-script|zeno) show_compare "$repo" "$cur" "$cand" "$name" ;;
+    gh-ext-precompiled) show_compare "$repo" "$cur" "$cand" "$name" ;;
+    brew-formula|brew-dep|brew-cask)
+      if echo "$marks" | grep -q 'revision だけ'; then
+        echo "revision だけの更新。tap の formula の直近の commit:"
+        local p tap
+        p=$(awk -F'\t' -v n="$name" '$1==n{print $3" "$2}' "$OUT/brew/info.tsv")
+        tap=${p#* }; p=${p%% *}
+        case "$tap" in homebrew/core) tap=Homebrew/homebrew-core ;; homebrew/cask) tap=Homebrew/homebrew-cask ;; */*) tap="${tap%%/*}/homebrew-${tap#*/}" ;; esac
+        gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"'
+      elif [[ "$repo" == */* ]] && [[ "$repo" != homebrew/* ]]; then
+        local ct nt
+        ct=$(resolve_tag "$repo" "$name" "${cur%%_*}"); nt=$(resolve_tag "$repo" "$name" "${cand%%_*}")
+        if [ -n "$ct" ] && [ -n "$nt" ]; then show_compare "$repo" "$ct" "$nt" "${name##*/}"; else echo "tag が見つからない（$repo の ${cur%%_*}・${cand%%_*}）。手で探すか、コード確認不可"; fi
+      else
+        echo "upstream が GitHub に無い。コード確認不可（formula の差分だけ見るなら tap の commit を見る）"
+      fi ;;
+    *)
+      if [[ "$repo" == */* ]]; then
+        local ct nt
+        ct=$(resolve_tag "$repo" "$name" "$cur"); nt=$(resolve_tag "$repo" "$name" "$cand")
+        if [ -n "$ct" ] && [ -n "$nt" ]; then show_compare "$repo" "$ct" "$nt" "$name"; else echo "tag が見つからない（$repo の $cur・$cand）。手で探して compare-risky.sh を呼ぶ"; fi
+      else
+        echo "GitHub の repo が分からない（$repo）。upstream を探すか、コード確認不可"
+      fi ;;
+  esac
+}
+
+{
+  echo "# 侵害の事前確認（基準時刻 $(base_time)）"
+  while IFS=$'\t' read -r -u 3 kind name cur cand pub h repo marks; do
+    cand=$(undash "$cand"); pub=$(undash "$pub"); h=$(undash "$h"); repo=$(undash "$repo"); marks=$(undash "$marks")
+    [ -n "$cand" ] || continue
+    want "$name" || continue
+    echo
+    check_one "$kind" "$name" "$cur" "$cand" "$pub" "$h" "$repo" "$marks"
+  done 3< "$TSV"
+} > "$REPORT" 2>&1
+
+# 全候補だと千行を超えるので、表示は候補ごとの要約にし、全文は REPORT を Read で読む。
+awk '
+  function out() { if (h) print h " | advisory " a " 件" (u ? " | SHA 固定でない uses " u " 件" : "") (s ? " | " s : "") (w ? " | " w : "") }
+  /^## /{ out(); h=$0; a=0; u=0; s=""; w=""; next }
+  /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC/{ a++ }
+  /^  uses: /{ u++ }
+  /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
+  /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い/{ w = w (w ? "; " : "") $0 }
+  END{ out() }
+' "$REPORT"
+echo
+echo "全文: $REPORT"

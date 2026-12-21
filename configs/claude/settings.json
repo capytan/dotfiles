@@ -20,6 +20,9 @@
   },
   "permissions": {
     "allow": [
+      "Bash(bash ~/.claude/skills/update-local-tools/scripts/collect.sh)",
+      "Bash(bash ~/.claude/skills/update-local-tools/scripts/check.sh)",
+      "Bash(bash ~/.claude/skills/update-local-tools/scripts/check.sh *)",
       "Bash(git status *)",
       "Bash(git log *)",
       "Bash(git diff *)",
@@ -165,7 +168,9 @@
       "Edit(**/*.pem)",
       "Edit(**/*.pfx)",
       "Edit(**/*.p12)",
-      "Edit(**/*.jks)"
+      "Edit(**/*.jks)",
+      "Edit(~/.claude/skills/update-local-tools/scripts/**)",
+      "Edit(~/dotfiles/configs/claude/skills/update-local-tools/scripts/**)"
     ],
     "ask": [
       "Bash(sudo *)",
@@ -255,6 +260,7 @@
       "Bash(apt-get *)",
       "Bash(yum *)",
       "Bash(brew *)",
+      "Bash(bash ~/.claude/skills/update-local-tools/scripts/brew-collect.sh)",
       "Bash(snap *)",
       "Read(.env*)",
       "Read(**/.env*)",
@@ -532,7 +538,11 @@
       "git push *",
       "git pull *",
       "harness *",
-      "herdr *"
+      "herdr *",
+      "bash ~/.claude/skills/update-local-tools/scripts/collect.sh",
+      "bash ~/.claude/skills/update-local-tools/scripts/check.sh",
+      "bash ~/.claude/skills/update-local-tools/scripts/check.sh *",
+      "bash ~/.claude/skills/update-local-tools/scripts/brew-collect.sh"
     ]
   },
   "spinnerVerbs": {

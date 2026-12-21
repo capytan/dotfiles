@@ -1,7 +1,7 @@
 ---
 name: update-local-tools
 description: uv・mise・Homebrew のローカルツールと gh の拡張（gh extension）と zeno.zsh を、サプライチェーン侵害の事前確認（公開から 7 日の見送り、advisory と報道、署名、差分コード）を挟んでから更新する。候補を表にして承認を得てから実行する。「ツール更新して」「ローカルツールを更新」「brew/mise/uv を更新」「brew upgrade して」「mise を最新に」「uv self update して」「uv tool を直して」「gh extension を更新」「gh の拡張を更新」「zeno を更新」等で発動する。プロジェクトの依存（package.json、pyproject.toml、Gemfile など）の更新には使わない。
-allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion, Agent
+allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 ---
 
 # Update Local Tools — 侵害確認つきでローカルツールを更新する
@@ -21,6 +21,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion, Agent
 | 項目 | 事実 | 手順への影響 |
 |---|---|---|
 | 権限 | settings の `ask` に `Bash(brew *)` と、mise のツールを入れる・切り替えるサブコマンド（`install`、`use`、`x`、`exec`、`upgrade`、`self-update`、`plugins`、`settings`）と消すサブコマンド（`uninstall`、`prune`、`implode`、`unuse`）がある | brew は読み取りの `brew outdated` でも毎回確認が出る。`mise outdated` は出ない。確認の出るコマンドは 1 回にまとめて回数を減らす |
+| sandbox | sandbox はネットワークと `~/.config/gh` を止めるので、収集と確認のコマンドは sandbox の外で動かす必要がある。外で動かすたびに承認が出る。そこで settings の excludedCommands と allow に `bash ~/.claude/skills/update-local-tools/scripts/collect.sh` と `check.sh`（引数つきも）を入れ、承認なしで外で動くようにしてある。`brew-collect.sh` も外で動くが、`brew update` が Homebrew の状態を変えるので ask にしてある。sandbox の中と外で `$TMPDIR` が違う（中は `/tmp/claude-*`、外は `/var/folders/...`） | 手順 1・2 は script 3 本を、書いたとおりの文字列で 1 本ずつ単独で呼ぶ。`"${SKILL_DIR}"` などの変数、`cd`、`;`・`&&`・`|`、前に付けた変数の代入があると allow に当たらず承認が出る。excludedCommands にも当たらず sandbox の中で走ると、script は「gh の認証が読めないので止める」と出して止まるので、付けたものを外して呼び直す。script は settings の deny で Edit・Write できないようにしてある（承認なしで外で走るため）。直すときは dotfiles の worktree で直して PR にする。script の出力（`$OUT` = 外の `$TMPDIR/local-tools/`）は script が表示するパスを Read で読む |
 | uv | `uv` は safe-chain のシェル関数（`wrapSafeChainCommand`）で包まれている。本体は `~/.local/bin/uv` | 更新系（`uv tool install` など）は `uv` で呼び、safe-chain を通す。`command -v safe-chain` が空なら更新系を止めて報告する。読み取りは `command uv` でよい |
 | mise のインストール経路 | 今は `~/.local/bin/mise`（standalone）。brew 経由だと `mise self-update` は使えない | 手順 1 で経路を判定して分岐する |
 | mise の検証設定 | aqua の cosign/slsa/github_attestations/minisign、github の attestations/slsa、`node.verify` が有効 | mise ツールの署名は mise がインストール時に検証する。表には「mise が検証」と書く |
@@ -46,7 +47,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion, Agent
 
 ## Execution Process
 
-ツールの種類ごとの収集のコマンドと注意は `${CLAUDE_SKILL_DIR}/references/` の `uv.md`・`mise.md`・`brew.md`・`gh-extension.md`・`zeno.md` にある。対象に入る種類のファイルだけを、手順 1 の前に Read する。繰り返し使う jq と gh のパイプラインは `${CLAUDE_SKILL_DIR}/scripts/` の script にしてあり、cwd に関わらず `bash "${SKILL_DIR:?}/scripts/<名前>.sh"` で呼ぶ。`SKILL_DIR` は `${CLAUDE_SKILL_DIR}`（references の中では展開されないので、ここに書かれた値を使う）で、使うブロックの先頭で定義し直す。
+手順 1 と 2 の機械的に取れる部分は script 3 本（`collect.sh`、`brew-collect.sh`、`check.sh`）にまとめてある。呼び方は前提の表の sandbox の行に従う。ツールの種類ごとの事実と、印の意味、script が失敗したときに手で回すコマンドは `${CLAUDE_SKILL_DIR}/references/` の `uv.md`・`mise.md`・`brew.md`・`gh-extension.md`・`zeno.md` にある。script の出力に印や失敗が出た種類のファイルだけを Read する。references に書いた小さな script（`gh-releases.sh` など）は `bash "${SKILL_DIR:?}/scripts/<名前>.sh"` で呼ぶ。`SKILL_DIR` は `${CLAUDE_SKILL_DIR}`（references の中では展開されないので、ここに書かれた値を使う）で、使うブロックの先頭で定義し直す。
 
 dotfiles への `git` は 2 か所に向く。本体（`~/dotfiles`。`~/.config/mise/config.toml` は symlink でここの config を指す）は `git -C ~/dotfiles`、手順 4 で作る worktree は `git -C "$WT"` と書いている。本体では fetch・status・pull・`worktree add` など読み取りと main の更新だけを行い、ブランチの切り替えと commit は worktree で行う。始める前に次で cwd を確かめ、`DOTFILES` なら `git -C ~/dotfiles` の `-C ~/dotfiles` を外す（cwd と同じ repo に `-C` を付けない、グローバルの CLAUDE.md の決まり）。シェルの変数は Bash の呼び出しをまたいで残らない。`br`・`WT` は手順 4 で `$TMPDIR/local-tools-state.sh` に書き、使うブロックの先頭で `. "$TMPDIR/local-tools-state.sh"; : "${WT:?}"` と読み込む（`br` は時刻から作るので計算し直すと別の名前になり、`WT` が空だと `git -C ""` が cwd の repo に向く）。
 
@@ -67,11 +68,23 @@ git -C ~/dotfiles status --short
 
 ### 手順 1: 候補の収集（読み取りのみ）
 
-基準時刻を `date -u +%Y-%m-%dT%H:%M:%SZ` で取って表に書く。経過時間は公開時刻（UTC の ISO 8601）から `bash "${SKILL_DIR:?}/scripts/hours-since.sh" '<published_at>'` で出す。小数秒付き（`.389957Z`、`.0Z`）の時刻もそのまま渡せる。
+brew を対象に入れるときは、先に brew の収集を 1 回だけ流す（ask の承認が 1 回出る）。続けて全種類の収集を流す。
 
-uv 管理の Python の minor（以下 `<PYVER>`）は、uv tool の候補があるときに `bash "${SKILL_DIR:?}/scripts/uv-python-minor.sh"` で決める（入っている uv 管理の安定版のうち最新の minor）。安定版が 1 つも入っていなくて失敗したとき、より新しい minor の安定版が出ているときは、使う minor を表に `Python の minor` の行として出し、承認を取ってから変える。
+```bash
+bash ~/.claude/skills/update-local-tools/scripts/brew-collect.sh
+```
 
-種類ごとに、references の「手順 1」に従って候補を集める。
+```bash
+bash ~/.claude/skills/update-local-tools/scripts/collect.sh
+```
+
+- `collect.sh` は基準時刻を決め、候補を `kind name cur cand published hours repo marks` の TSV にして表示する。経過時間は基準時刻からの時間（小数 1 桁）で、168 時間の判定は秒で比べてある。表の基準時刻と経過時間はこの出力を使う
+- 版の上げ方のルール（メジャー内、python・ruby は minor 内、0.x、gcloud、7 日ルール）で選んだ版が cand に入る。cand が `-` の行は候補なし
+- 印（marks）: `メジャー跨ぎ`、`メジャー跨ぎの X は対象外`、`壊れている`、`mise の Python`、`現行版に既知の脆弱性（OSV）`、`依存が 168 時間未満: …`（巻き込み依存が見送りなので親も見送り）、`revision だけ`、`第三者 tap`、`sha256 :no_check`、`Rosetta`、`種類が変わる`、`基準が 168 時間未満`、force push の疑い、`公開時刻不明`。意味と扱いは references と下の判定の表に従う
+- 「失敗」の節に出た種類は、references の「手順 1」のコマンドを手で回して補う
+- uv 管理の Python の minor（以下 `<PYVER>`）は出力の先頭に出る（入っている uv 管理の安定版のうち最新の minor）。安定版が 1 つも無いとき、find が pre-release を返したとき、より新しい minor の安定版が出ているときは、使う minor を表に `Python の minor` の行として出し、承認を取ってから変える
+
+script が見ているものは次のとおり（詳しくは references の「手順 1」）。
 
 | 種類 | reference | 見るもの |
 |---|---|---|
@@ -86,7 +99,16 @@ uv 管理の Python の minor（以下 `<PYVER>`）は、uv tool の候補があ
 
 2-1 と 2-2 は全候補で行う。2-1 で 168 時間未満と分かった候補は、2-2 で現行版に advisory がなければ見送りが決まるので、2-3・2-4 を省く。現行版に advisory があれば修正版の例外として 2-3・2-4 も行う（homebrew/core の formula は、通れば更新可）。
 
-候補が 5 件を超えたら、ツールごとにサブエージェント（Agent）へ分けて並列に回す。各エージェントには下の 4 項目と結果の書式（表の 1 行）を渡す。
+2-1 は `collect.sh` の出力で済んでいる。2-2 の advisory、2-3、2-4 は次の 1 回でまとめて取る。
+
+```bash
+bash ~/.claude/skills/update-local-tools/scripts/check.sh
+```
+
+- 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md` に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は `check.md` を Read で読む。compare の全文は `$OUT/compare/<名前>.txt` に残る
+- 168 時間未満で印の無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
+- script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、reviewed か（homebrew/core の例外）、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
+- 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの承認が出るため）
 
 #### 2-1. 公開日
 
