@@ -1004,6 +1004,30 @@ check allow "gh pr view 1 --jq .$_long && echo done"
 _start=$SECONDS
 check deny "echo \"${_long:0:8000}\" && git reset --hard"
 check_eq '8,000 文字の引用符の値は 10 秒以内に判定する' 1 "$((SECONDS - _start < 10))"
+
+# --- tr が失敗したら allow にせず非 0 で止める ---
+_FAILTR_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failtr.XXXXXX")
+cat >"$_FAILTR_DIR/tr" <<'EOF'
+#!/bin/bash
+in=$(cat; printf x)
+in=${in%x}
+[ "$in" = "${FAIL_INPUT-}" ] || [ "${2-}" = "${FAIL_ARG2-none}" ] && exit 1
+printf '%s' "$in" | /usr/bin/tr "$@"
+EOF
+chmod +x "$_FAILTR_DIR/tr"
+failtr_blocked() {
+  jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' |
+    PATH="$_FAILTR_DIR:$PATH" "$HOOK_BASH" "$HOOK" >/dev/null 2>&1
+  echo $(($? != 0))
+}
+_cmd=$'git reset \\\n--hard'
+# bash 4 以上でも tr を通る長さ (_SHORT より長く、rule 13 が読む 8192 バイトより短い)
+_word=${_long:0:5000}
+check_eq 'tr が失敗: 改行を空白にする呼び出し' 1 "$(FAIL_INPUT=$_cmd failtr_blocked "$_cmd")"
+check_eq 'tr が失敗: rule 12 の $(...) の中' 1 "$(FAIL_ARG2="'\"" failtr_blocked "git push origin $_word")"
+check_eq 'tr が失敗: rule 13 の $(...) の中' 1 "$(FAIL_INPUT=$_word failtr_blocked "gh pr view 1; $_word")"
+rm -f "$_FAILTR_DIR/tr"
+rmdir "$_FAILTR_DIR"
 for _c in $(sed -n 's/^_SANDBOX_EXCLUDED_CMDS=" \(.*\) "$/\1/p' "$HOOK"); do
   check_eq "rule 13: $_c は excludedCommands にある" 1 "$(jq --arg c "$_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
 done

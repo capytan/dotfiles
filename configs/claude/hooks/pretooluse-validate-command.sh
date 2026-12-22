@@ -64,6 +64,8 @@ _STRIPPED=""
 # tr が失敗すると値が空になって allow に倒れるので exit する。$(...) の中で呼ぶ関数の呼び出し元は、
 # _TOOL_FAILED を受けて exit 1 する。LC_ALL=C は、消す文字が ASCII だけなので結果が変わらない
 _SHORT=256
+# bash 4 以上は置換が速く、語や行ごとに tr を起動するほうが長い入力で timeout に近づく
+[ "${BASH_VERSINFO[0]}" -ge 4 ] && _SHORT=4096
 _TOOL_FAILED=70
 _tool_failed() { echo "tr failed" >&2; exit "$_TOOL_FAILED"; }
 _tr() {
@@ -235,8 +237,10 @@ fi
 _COMMAND_LINES=${COMMAND//$'\\\n'/ }
 # bash は `\<改行>` を空白でなく消す。語の途中の行継続 (`--for\<改行>ce`) をつなぐ
 _COMMAND_JOINED=${COMMAND//$'\\\n'/}
-_COMMAND_JOINED_FLAT=$(printf '%s' "$_COMMAND_JOINED" | tr '\n' ' ')
-COMMAND=$(printf '%s' "$COMMAND" | tr '\n' ' ')
+_tr "$_COMMAND_JOINED" '\n' ' '
+_COMMAND_JOINED_FLAT=$_OUT
+_tr "$COMMAND" '\n' ' '
+COMMAND=$_OUT
 
 # 引用符・heredoc の中の literal が当たったときだけ、なぜ検査されたかと書き方を足す
 _reason_with_note() {
