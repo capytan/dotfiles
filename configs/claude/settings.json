@@ -339,7 +339,7 @@
     "environment": [
       "$defaults",
       "Source control: github.com/capytan and all repos under it",
-      "Trusted local paths: ~/ghq, ~/dev, ~/.herdr/worktrees, ~/.local/state/vault-harness"
+      "Trusted local paths: ~/ghq, ~/dev, ~/.herdr/worktrees, ~/.local/state/vault-harness/*/work"
     ],
     "soft_deny": [
       "$defaults",
