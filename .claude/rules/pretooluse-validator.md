@@ -63,6 +63,14 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 
 `git diff` は `_skip_path_rules` に含めない。2 つのパスの片方が作業ツリーの外なら、`--no-index` が無くても作業ツリーの外のファイルを読むため。
 
+## 引用符とバックスラッシュで割った語 (rules 2-7, 10, 11)
+
+`git reset --ha""rd` や `r\m -rf` は、bash が割る前の語として実行するが、元の文字列には `--hard` や `rm` が現れない。rules 2-7, 10, 11 は `_cmd_grep` で、元の文字列に当て、引用符や行継続で割った語（前後が空白でない引用符・バックスラッシュ、`\<改行>`）があるときだけ、引用符・バックスラッシュを外したコピー（`_JOINED_UNQUOTED`）にも当てる。`rg "sed" -i` のように語の外側を囲む引用符を外すと検索語がコマンド語になるので、割った語が無いときは外さない。`git rm --cached` の除外は元の文字列だけで判定する（外したコピーに効かせると `git rm --ca""ched x; rm -r y` が通る）。外したコピーは、引用符の中の `|` `;` を区切りに変えるので、`git -c 'a=b|c' reset --ha""rd` はすり抜ける。引用符を考えて語に分ける方式（push と同じ）への移行が残りで、`$'..'`・変数・glob で書いたコマンド語も残る。コピーは新しく作らない（`/bin/bash` 3.2 は長い文字列の置換が遅い）。
+
+## jq の失敗は exit 1
+
+`tool_input.command` を取る jq、`deny()` / `ask()` の出力を作る jq が失敗したときは、出力なしの exit 0（= allow）にせず診断を stderr に出して exit 1 にする。`command` が無い・null・空文字は空コマンドとして allow。文字列以外と、`tool_input` が object でない入力は exit 1。
+
 ## 残る既知の false positive
 
 `git` / `gh` 以外のコマンドのフラグ値に危険な literal を書くと deny される（`printf '%s' 'git push --force'` 等）。これは意図的なトレードオフ。回避は heredoc (`cat <<'EOF'`) かファイル経由。
