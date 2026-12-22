@@ -514,7 +514,6 @@
       ],
       "allowLocalBinding": true,
       "allowUnixSockets": [
-        "~/.config/herdr/herdr.sock",
         "/tmp/cc-socks",
         "/private/tmp/cc-socks"
       ]
