@@ -39,14 +39,16 @@ allowed-tools: Bash, Read, AskUserQuestion
 - herdr のペインが開いているディレクトリは「使用中」。一覧は次で取る
 
 ```bash
-herdr api snapshot > "$TMPDIR/herdr-snapshot.json"
+herdr api snapshot
 ```
+
+出力は大きいので Claude Code がファイルに保存してパスを示す。そのパスを読む。
 
 ```bash
-jq -r '[.. | objects | (.cwd?, .foreground_cwd?) | strings] | unique[]' "$TMPDIR/herdr-snapshot.json" > "$TMPDIR/herdr-cwd.txt"
+jq -r '[.. | objects | (.cwd?, .foreground_cwd?) | strings] | unique[]' '<保存されたパス>' > "$TMPDIR/herdr-cwd.txt"
 ```
 
-`herdr` を `jq` などとつなぐと hook に deny されるので、単独の Bash で実行して分ける。
+`herdr` はパイプやリダイレクトを付けず単独で実行する（付けると sandbox の中で動き、herdr に接続できない）。出力がそのまま会話に出たときは、`cwd` と `foreground_cwd` の値を Write で `$TMPDIR/herdr-cwd.txt`（パスは展開して渡す）に書く。`herdr-cwd.txt` に書けなかったか空なら、`.terraform` は候補にしない。
 
 ## Execution Process
 
