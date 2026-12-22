@@ -74,10 +74,12 @@ link_file "$DOTFILES_DIR/shell/zprofile" "$HOME/.zprofile"
 info "Setting up git configuration..."
 link_file "$DOTFILES_DIR/configs/git/config" "$HOME/.config/git/config"
 link_file "$DOTFILES_DIR/configs/git/ignore" "$HOME/.config/git/ignore"
-# This clone's own settings, shared by its worktrees (README "gitleaks"). hooksPath is relative,
-# so each worktree runs its checkout's .githooks
+# This clone's own settings, shared by its worktrees (README "gitleaks"). hooksPath is the main
+# clone's .githooks by absolute path: a relative one runs each worktree's own hooks, which
+# sandboxed commands can rewrite, when git runs outside the Claude Code sandbox
 if git -C "$DOTFILES_DIR" rev-parse --git-dir >/dev/null 2>&1; then
-  git -C "$DOTFILES_DIR" config core.hooksPath .githooks
+  git_common_dir="$(git -C "$DOTFILES_DIR" rev-parse --path-format=absolute --git-common-dir)"
+  git -C "$DOTFILES_DIR" config core.hooksPath "$(dirname "$git_common_dir")/.githooks"
   git -C "$DOTFILES_DIR" config user.email \
     "$(git config -f "$DOTFILES_DIR/configs/git/personal.gitconfig" user.email)"
 else
