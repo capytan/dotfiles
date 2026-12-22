@@ -523,6 +523,31 @@
         "~/Library/Caches/mise",
         "~/.claude/review-watch",
         "~/dotfiles/.git"
+      ],
+      "denyWrite": [
+        "~/dotfiles/.git/commondir",
+        "~/dotfiles/.git/config",
+        "~/dotfiles/.git/config.worktree",
+        "~/dotfiles/.git/hooks",
+        "~/dotfiles/.git/worktrees/*/commondir",
+        "~/dotfiles/.git/worktrees/*/config.worktree",
+        "~/dotfiles/.git/worktrees/*/gitdir",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.git/commondir",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.git/config",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.git/config.worktree",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.git/hooks",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.git/worktrees/*/commondir",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.git/worktrees/*/config.worktree",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.git/worktrees/*/gitdir",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/.claude",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/bin",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/harness",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/lib",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/link.sh",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/rules",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/settings",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/skills",
+        "~/ghq/github.com/capytan/obsidian-vault-claude/templates"
       ]
     },
     "excludedCommands": [
