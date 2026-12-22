@@ -36,7 +36,7 @@ bash が double quote 内 / unquoted heredoc 本文で**実行**を起こせる�
 
 ## 機密パス方針 (rules 8/9 と settings.json)
 
-対象パスの正は `test-pretooluse-validate-command.sh` の `SENSITIVE_PATHS` 表 (1 行 = `tier|kind|name|表示トークン`)。テストが 3 つを照合する: settings.json の deny/ask にある `Read(`/`Edit(` エントリとの完全一致、kind ごとの代表コマンドに対する rules 8/9 の判定、deny/ask メッセージへの表示トークンの包含。パスを足すときは表に 1 行足してテストを落とし、落ちた箇所を直す。
+対象パスの正は `test-pretooluse-validate-command.sh` の `SENSITIVE_PATHS` 表 (1 行 = `tier|kind|name|表示トークン`)。テストが 3 つを照合する: settings.json の deny/ask にある `Read(`/`Edit(` エントリとの完全一致、kind ごとの代表コマンドに対する rules 8/9 の判定、deny/ask メッセージへの表示トークンの包含。パスを足すときは表に 1 行足してテストを落とし、落ちた箇所を直す。機密でないパスの `Edit()` だけを deny するとき (承認なしで動く script の書き換えを止めるなど) は、同じテストの `EDIT_ONLY_DENY` に足す。validator の対象にならないので、実行と読み取りは止まらない。
 
 生成ではなく照合にしたのは、validator の runtime 依存を増やさないため。表を runtime に読ませると、読めなかったときに全コマンドが止まるか (fail-closed)、鍵の deny が黙って消える。settings.json は `~/.claude/` への symlink 先そのもので、生成物にすると生成忘れがそのまま食い違いになる。
 

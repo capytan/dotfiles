@@ -300,6 +300,14 @@ ask|file-only|secret|
 TABLE
 )
 
+# Edit() だけを deny する機密でないパスのルール。承認なしで sandbox の外で動く script の書き換えを止めるもので、
+# 実行と読み取りは通すので、SENSITIVE_PATHS と rules 8/9 には入れない
+EDIT_ONLY_DENY=$(cat <<'TABLE'
+Edit(~/.claude/skills/update-local-tools/scripts/**)
+Edit(~/dotfiles/configs/claude/skills/update-local-tools/scripts/**)
+TABLE
+)
+
 # file_globs <kind> <name> -> settings.json に並ぶべき Read()/Edit() の中身 (1 行 1 件)
 file_globs() {
   case "$1" in
@@ -314,17 +322,20 @@ file_globs() {
   esac
 }
 
-# expected_file_rules <tier> -> 表から展開した Read()/Edit() ルール (ソート済み)
+# expected_file_rules <tier> -> 2 つの表から展開した Read()/Edit() ルール (ソート済み)
 expected_file_rules() {
   local tier kind name tokens tool g
-  while IFS='|' read -r tier kind name tokens; do
-    [ "$tier" = "$1" ] || continue
-    for tool in Read Edit; do
-      file_globs "$kind" "$name" | while IFS= read -r g; do
-        printf '%s(%s)\n' "$tool" "$g"
+  {
+    while IFS='|' read -r tier kind name tokens; do
+      [ "$tier" = "$1" ] || continue
+      for tool in Read Edit; do
+        file_globs "$kind" "$name" | while IFS= read -r g; do
+          printf '%s(%s)\n' "$tool" "$g"
+        done
       done
-    done
-  done <<<"$SENSITIVE_PATHS" | sort
+    done <<<"$SENSITIVE_PATHS"
+    [ "$1" != deny ] || printf '%s\n' "$EDIT_ONLY_DENY"
+  } | sort
 }
 
 # actual_file_rules <tier> -> settings.json の permissions.<tier> にある Read()/Edit() (ソート済み)
@@ -422,6 +433,9 @@ while IFS='|' read -r tier kind name tokens; do
     check_contains "rule ($tier) のメッセージ" "$msg" "$t"
   done
 done <<<"$SENSITIVE_PATHS"
+
+check allow 'bash ~/.claude/skills/update-local-tools/scripts/check.sh'
+check allow 'cat ~/dotfiles/configs/claude/skills/update-local-tools/scripts/check.sh'
 
 # --- rule 10: rm -rf の迂回になる再帰削除 (ask) ---
 check ask 'rm -r build'
