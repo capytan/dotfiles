@@ -59,6 +59,28 @@ _STRIPPED=""
 # 必ず「除去しない = 検査する」側 (fail-closed) に倒す。逆に倒すと silent allow になる。
 # アルゴリズムと過去の bypass 実例は ~/dotfiles/.claude/rules/claude-config.md
 
+# bash 3.2 は `[...]` を含む置換が、長い値だと 8,000 文字で数十秒かかり hook の timeout を超える
+# (リテラルの置換も、マッチが数千個あると同じ)。_SHORT 文字を超える値は tr に渡し、結果を _OUT に入れる。
+# tr が失敗すると値が空になって allow に倒れるので exit する。$(...) の中で呼ぶ関数の呼び出し元は、
+# _TOOL_FAILED を受けて exit 1 する。LC_ALL=C は、消す文字が ASCII だけなので結果が変わらない
+_SHORT=256
+_TOOL_FAILED=70
+_tool_failed() { echo "tr failed" >&2; exit "$_TOOL_FAILED"; }
+_tr() {
+  _OUT=$(printf '%s' "$1" | LC_ALL=C tr "${@:2}" && printf x) || _tool_failed
+  _OUT=${_OUT%x}
+}
+_unquote() {
+  if [ "${#1}" -le "$_SHORT" ]; then _OUT=${1//[\'\"\\]/}; else _tr "$1" -d "'\"\\\\"; fi
+}
+_strip_quotes() {
+  if [ "${#1}" -le "$_SHORT" ]; then _OUT=${1//[\'\"]/}; else _tr "$1" -d "'\""; fi
+}
+_odd_count() {
+  if [ "${#1}" -le "$_SHORT" ]; then _OUT=${1//"$2"/}; else _tr "$1" -d "$2"; fi
+  [ $(((${#1} - ${#_OUT}) % 2)) = 1 ]
+}
+
 # double quote 内 / unquoted heredoc 本文で実行を起こせるのは `...` / $(...) / ${ ...; }
 # の 3 形式だけ。$var は展開されるだけでコマンドとして再パースされない。
 _is_inert_text() {
@@ -162,6 +184,13 @@ _MSG_FLAG_VALUE_RE="((^|[[:space:]])(-m|-b|-t|--message|--body|--title|--notes|-
 _SEGMENT_LEADER_RE='^[[:space:]]*(git|gh)([[:space:]]|$)'
 # 改行もコマンド区切りなので segment 境界に含める
 _SEGMENT_SEP_CLASS=$'\n|;&`'
+_split_segments() {
+  if [ "${#1}" -le "$_SHORT" ]; then
+    _OUT=${1//[$_SEGMENT_SEP_CLASS()]/$'\n'}
+  else
+    _tr "$1" "$_SEGMENT_SEP_CLASS()" '\n\n\n\n\n\n\n'
+  fi
+}
 
 # 値の中に区切り文字が入りうる (`--body "a && b"`) ので、先に値を見つけてから
 # 手前のテキストで segment の先頭語を判定する。
@@ -174,7 +203,13 @@ _strip_flag_values() {
     pre=${rest%%"$full"*}
     rest=${rest#*"$full"}
     ctx="$out$pre"
-    ctx=${ctx##*[$_SEGMENT_SEP_CLASS]}
+    if [ "${#ctx}" -le "$_SHORT" ]; then
+      ctx=${ctx##*[$_SEGMENT_SEP_CLASS]}
+    else
+      # x は ctx が区切りで終わるときに、空の最後の segment を tail に残すため
+      ctx=$(set -o pipefail; printf '%sx' "$ctx" | LC_ALL=C tr "$_SEGMENT_SEP_CLASS" '\n\n\n\n\n' | tail -n 1) || _tool_failed
+      ctx=${ctx%x}
+    fi
     if [[ "$ctx" =~ $_SEGMENT_LEADER_RE ]]; then
       case "$val" in
         \'*) out+="$pre$head''" ;;
@@ -341,23 +376,22 @@ _cfg_is_risky() {
 
 # 引用符が閉じていない語は read -a で分かれている。閉じる語まで j を進める
 _skip_q() {
-  local v=$1 q r w
+  local v=$1 q w
   case "$v" in *\\) j=$((j + 1)); return ;; esac
   case "$v" in *\'*) q=\' ;; *\"*) q=\" ;; *) return ;; esac
-  r=${v//"$q"/}
-  [ $(((${#v} - ${#r}) % 2)) = 1 ] || return
+  _odd_count "$v" "$q" || return
   while [ "$j" -lt "$n" ]; do
     w=${toks[$j]}
     j=$((j + 1))
-    r=${w//"$q"/}
-    [ $(((${#w} - ${#r}) % 2)) = 1 ] && break
+    _odd_count "$w" "$q" && break
   done
 }
 
 _strict_push_check() {
-  local segs seg t c v w i j n seen dashdash saw=0 cfgwrite=0 gitseen pushwords=0 carry=0 incarry counted sq dq
+  local segs seg t c v w i j n seen dashdash saw=0 cfgwrite=0 gitseen pushwords=0 carry=0 incarry counted
   local -a toks
-  segs=${_COMMAND_JOINED//[$_SEGMENT_SEP_CLASS()]/$'\n'}
+  _split_segments "$_COMMAND_JOINED"
+  segs=$_OUT
   while IFS= read -r seg; do
     read -r -a toks <<<"$seg"
     n=${#toks[@]}
@@ -366,7 +400,8 @@ _strict_push_check() {
     counted=$carry
     carry=0
     while [ "$i" -lt "$n" ]; do
-      t=${toks[$i]//[\'\"\\]/}
+      _unquote "${toks[$i]}"
+      t=$_OUT
       case "$t" in
         [A-Za-z_]*=*) j=$((i + 1)); _skip_q "${toks[$i]}"; i=$j ;;
         -u | -C | -P) i=$((i + 2)) ;;
@@ -375,7 +410,8 @@ _strict_push_check() {
       esac
     done
     [ "$i" -lt "$n" ] || continue
-    c=${toks[$i]//[\'\"\\]/}
+    _unquote "${toks[$i]}"
+    c=$_OUT
     # push の語を数えるのは、先頭が git か列挙したラッパーの segment だけ。
     # grep / rg / echo / npm / docker などの引数の push は git の push ではない。
     # 前の segment の引用符が閉じていなければ、区切りが引用符の中にあったので続きとして数える
@@ -383,19 +419,19 @@ _strict_push_check() {
       git | nice | timeout | sudo | stdbuf | caffeinate | xargs | sh | bash | zsh | dash | eval | env | command | exec | nohup | time | builtin) counted=1 ;;
     esac
     if [ "$counted" = 1 ]; then
-      sq=${seg//[^\']/}
-      dq=${seg//[^\"]/}
-      if [ $(((${#sq} % 2) + (${#dq} % 2))) -gt 0 ]; then carry=$((1 - incarry)); else carry=$incarry; fi
+      if _odd_count "$seg" "'" || _odd_count "$seg" '"'; then carry=$((1 - incarry)); else carry=$incarry; fi
       gitseen=$incarry
       for t in "${toks[@]:$i}"; do
-        t=${t//[\'\"\\]/}
+        _unquote "$t"
+        t=$_OUT
         [ "${t##*/}" = git ] && gitseen=1
         [ "$gitseen" = 1 ] && [ "$t" = push ] && pushwords=$((pushwords + 1))
       done
     fi
     case "$c" in
       *'$'* | *'*'* | *'?'* | *'['* | *'{'* | *'~'*)
-        [[ " ${seg//[\'\"\\]/} " =~ [[:space:]]push[[:space:]] ]] && _PUSH_UNKNOWN=1
+        _unquote "$seg"
+        [[ " $_OUT " =~ [[:space:]]push[[:space:]] ]] && _PUSH_UNKNOWN=1
         continue
         ;;
     esac
@@ -407,14 +443,15 @@ _strict_push_check() {
       t=${toks[$j]}
       j=$((j + 1))
       if [ "$seen" = 0 ]; then
-        c=${t//[\'\"\\]/}
+        _unquote "$t"
+        c=$_OUT
         case "$c" in
           push) seen=1; saw=$((saw + 1)) ;;
           -C | -c | --git-dir | --work-tree | --namespace | --super-prefix | --config-env | --attr-source)
             v=${toks[$j]:-}
             j=$((j + 1))
             _skip_q "$v"
-            case "$c" in -c | --config-env) _cfg_is_risky "${v//[\'\"\\]/}" && _PUSH_UNKNOWN=1 ;; esac
+            case "$c" in -c | --config-env) _unquote "$v"; _cfg_is_risky "$_OUT" && _PUSH_UNKNOWN=1 ;; esac
             ;;
           --config-env=* | -c*) _cfg_is_risky "${c#*=}" && _PUSH_UNKNOWN=1 ;;
           -*) ;;
@@ -423,7 +460,7 @@ _strict_push_check() {
             seen=2
             [ "$c" = config ] && cfgwrite=1
             # `git stash push` の push は force の push ではない
-            for w in "${toks[@]:$j}"; do [ "${w//[\'\"\\]/}" = push ] && saw=$((saw + 1)); done
+            for w in "${toks[@]:$j}"; do _unquote "$w"; [ "$_OUT" = push ] && saw=$((saw + 1)); done
             break
             ;;
         esac
@@ -455,7 +492,7 @@ _strict_push_check() {
     done
     if [ "$cfgwrite" = 1 ]; then
       cfgwrite=0
-      for t in "${toks[@]:$j}"; do _cfg_is_risky "${t//[\'\"\\]/}" && _CFG_WRITE=1; done
+      for t in "${toks[@]:$j}"; do _unquote "$t"; _cfg_is_risky "$_OUT" && _CFG_WRITE=1; done
     fi
   done <<<"$segs"
   # segment の切り方や先頭の語を読み違えると、push が読まれないまま残る。
@@ -464,15 +501,18 @@ _strict_push_check() {
   [ "$pushwords" -gt "$saw" ] && _PUSH_UNKNOWN=1
   # 設定は引用符・環境変数・別の segment で足せる。push があれば、設定を変えうる形ごと止める
   if [ "$saw" -gt 0 ]; then
-    for w in ${_JOINED_UNQUOTED//[$_SEGMENT_SEP_CLASS()]/ }; do
+    _split_segments "$_JOINED_UNQUOTED"
+    for w in $_OUT; do
       case "$w" in GIT_CONFIG*=* | HOME=* | XDG_CONFIG_HOME=* | GIT_DIR=*) _PUSH_UNKNOWN=1 ;; esac
     done
     [ "$_CFG_WRITE" = 1 ] && _PUSH_UNKNOWN=1
     case "$_COMMAND_JOINED" in *'`'*) _PUSH_UNKNOWN=1 ;; esac
   fi
 }
-_COMMAND_UNQUOTED=${COMMAND//[\'\"\\]/}
-_JOINED_UNQUOTED=${_COMMAND_JOINED_FLAT//[\'\"\\]/}
+_unquote "$COMMAND"
+_COMMAND_UNQUOTED=$_OUT
+_unquote "$_COMMAND_JOINED_FLAT"
+_JOINED_UNQUOTED=$_OUT
 case "$_JOINED_UNQUOTED" in *git*) _strict_push_check ;; esac
 if [ "$_PUSH_UNKNOWN" = 1 ]; then
   deny "git push に、知らない option、変数・引用符・バックスラッシュなどで展開される語、または remote.<name>.mirror / push の設定があります。force 系の書き方を文字列から決められないため止めます。option と refspec は英数字と ._/:=@~^+ だけで書いてください (通常の git push origin <ブランチ> や -u / --set-upstream は通ります)。"
@@ -688,7 +728,8 @@ _PUSH_CONFIG_RE='^push\.default (matching|upstream|tracking)|^remote\.'
 _implicit_default_branch_push() {
   local segs seg t v i n pos implicit explicit all branch moved=0 redirect cwd=""
   local -a toks cargs g
-  segs=${_COMMAND_LINES//[$_SEGMENT_SEP_CLASS()]/$'\n'}
+  _split_segments "$_COMMAND_LINES"
+  segs=$_OUT
   while IFS= read -r seg; do
     read -r -a toks <<<"$seg"
     n=${#toks[@]}
@@ -698,7 +739,8 @@ _implicit_default_branch_push() {
     cargs=()
     i=0
     while [ "$i" -lt "$n" ]; do
-      t=${toks[$i]//[\\\'\"]/}
+      _unquote "${toks[$i]}"
+      t=$_OUT
       case "$t" in
         git | */git) break ;;
         GIT_DIR=* | GIT_WORK_TREE=*) redirect=1 ;;
@@ -733,7 +775,8 @@ _implicit_default_branch_push() {
               done
               ;;
           esac
-          v=${v//[\'\"]/}
+          _strip_quotes "$v"
+          v=$_OUT
           case "$v" in '~' | '~/'*) v=$HOME${v#\~} ;; esac
           cargs+=(-C "$v")
           ;;
@@ -745,14 +788,19 @@ _implicit_default_branch_push() {
         -*)
           # 値を別の語で取るか分からないので、push の語まで読み飛ばす
           redirect=1
-          while [ "$i" -lt "$n" ] && [ "${toks[$i]//[\\\'\"]/}" != push ]; do i=$((i + 1)); done
+          while [ "$i" -lt "$n" ]; do
+            _unquote "${toks[$i]}"
+            [ "$_OUT" = push ] && break
+            i=$((i + 1))
+          done
           break
           ;;
         *) break ;;
       esac
     done
     [ "$i" -lt "$n" ] || continue
-    case "${toks[$i]//[\\\'\"]/}" in
+    _unquote "${toks[$i]}"
+    case "$_OUT" in
       checkout | switch) moved=1; continue ;;
       push) ;;
       *) continue ;;
@@ -760,7 +808,8 @@ _implicit_default_branch_push() {
     pos=0 implicit=0 explicit=0 all=0
     i=$((i + 1))
     while [ "$i" -lt "$n" ]; do
-      t=${toks[$i]//[\'\"]/}
+      _strip_quotes "${toks[$i]}"
+      t=$_OUT
       i=$((i + 1))
       case "$t" in
         --all | --branches) all=1 ;;
@@ -793,6 +842,7 @@ _implicit_default_branch_push() {
 case "$COMMAND" in
   *git*push*)
     _push_reason=$(_implicit_default_branch_push)
+    [ $? -ne "$_TOOL_FAILED" ] || exit 1
     case "$_push_reason" in
       '') ;;
       all) ask "git push --all / --branches は既定ブランチ (main / master / develop) も送ります。送り先を確認の上で承認してください。" ;;
@@ -828,7 +878,8 @@ _cw_end_seg() {
   _cw_end_word
   if [ "$segnon" = 1 ]; then
     nseg=$((nseg + 1))
-    h=${head//[\'\"\\]/}
+    _unquote "$head"
+    h=$_OUT
     h=${h##*/}
     if [ -z "$hit" ] && [ -n "$h" ]; then
       case "$_SANDBOX_EXCLUDED_CMDS" in *" $h "*) hit=$h; hitassign=$assign ;; esac
@@ -990,6 +1041,7 @@ _chained_excluded_cmd() {
 _CHAIN_CMD_RE='(^|[^[:alnum:]_.-])(harness|gh|herdr)([^[:alnum:]_-]|$)'
 if [ "$(printf '%s' "$_ORIG_COMMAND" | wc -c)" -le 8192 ] && [[ "$_ORIG_COMMAND" =~ $_CHAIN_CMD_RE ]]; then
   _chain=$(_chained_excluded_cmd)
+  [ $? -ne "$_TOOL_FAILED" ] || exit 1
   if [ -n "$_chain" ]; then
     deny "sandbox の excludedCommands にある ${_chain%%|*} を、${_chain#*|} でほかのコマンドとつないでいます。つなぐと除外が効かず sandbox の中で動いて失敗し、承認ダイアログが出ます。${_chain%%|*} は単独の Bash で実行し、前後のコマンドは別の Bash に分けてください (cd は付けず、git -C や --repo などで場所を指定します)。"
   fi

@@ -1000,6 +1000,10 @@ check deny "$(printf 'echo a\n  # c\ngh pr view 1; echo done')"
 # 長いコマンドは読まない (hook の timeout で全 Bash が止まるのを避ける)
 _long=$(printf 'x%.0s' $(seq 1 9000))
 check allow "gh pr view 1 --jq .$_long && echo done"
+# bash 3.2 は長い値の置換が遅く、hook の timeout (10 秒) を超えると判定されない
+_start=$SECONDS
+check deny "echo \"${_long:0:8000}\" && git reset --hard"
+check_eq '8,000 文字の引用符の値は 10 秒以内に判定する' 1 "$((SECONDS - _start < 10))"
 for _c in $(sed -n 's/^_SANDBOX_EXCLUDED_CMDS=" \(.*\) "$/\1/p' "$HOOK"); do
   check_eq "rule 13: $_c は excludedCommands にある" 1 "$(jq --arg c "$_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
 done
