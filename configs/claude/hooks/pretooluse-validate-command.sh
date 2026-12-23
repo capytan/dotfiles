@@ -540,10 +540,35 @@ _SPLIT_WORD_RE=$'[^[:space:]\'"\\\\][\'"\\\\]+[^[:space:]\'"\\\\]'
 _NL_SPLIT_RE=$'[^[:space:]]\\\\\n[^[:space:]]'
 _USE_DEQ=0
 if [[ "$_COMMAND_JOINED_FLAT" =~ $_SPLIT_WORD_RE ]] || [[ "$_ORIG_COMMAND" =~ $_NL_SPLIT_RE ]]; then _USE_DEQ=1; fi
+# bash と同じ規則で引用符と `\` を外したコピー。引用されていた空白と区切りは `_` にして 1 語に保つので、
+# `jq '."env"'` のような引用の中の引用符が残り、検索語や式が一致しない
+_BASH_WORDS_AWK='
+function lit(c) { return index(" \t\n|;&`", c) ? "_" : c }
+{ s = s (NR > 1 ? "\n" : "") $0 }
+END {
+  n = split(s, a, "")
+  for (i = 1; i <= n; i++) {
+    c = a[i]
+    if (q == sq) { if (c == sq) q = ""; else printf "%s", lit(c) }
+    else if (q == dq) {
+      if (c == dq) q = ""
+      else if (c == bs && index(dq bs "$`", a[i + 1])) printf "%s", lit(a[++i])
+      else printf "%s", lit(c)
+    }
+    else if (c == sq || c == dq) q = c
+    else if (c == bs) printf "%s", lit(a[++i])
+    else printf "%s", (c == "\n" ? " " : c)
+  }
+}'
+_BASH_WORDS=""
+if [ "$_USE_DEQ" = 1 ]; then
+  _BASH_WORDS=$(printf '%s' "$_COMMAND_JOINED" |
+    LC_ALL=C awk -v sq="'" -v dq='"' -v bs='\\' "$_BASH_WORDS_AWK") || { echo "awk failed" >&2; exit 1; }
+fi
 _cmd_grep() {
   printf '%s\n' "$COMMAND" | grep -qE "$1" && return 0
   [ "$_USE_DEQ" = 1 ] || return 1
-  printf '%s\n' "$_DEQ" | grep -qE "$1"
+  printf '%s\n' "$_DEQ" "$_BASH_WORDS" | grep -qE "$1"
 }
 
 # 2. git reset --hard をブロック
@@ -678,12 +703,11 @@ esac
 _PATH_RULES_CMD=$COMMAND
 _SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
 if [ "$_skip_path_rules" = "0" ]; then
-  _PATH_RULES_CMD=""
   # `-F.env` のように option に値をつなげた形は、`.env` の直前が英字で名前の一部に見えるので分ける
-  read -r -a _suffix_toks <<<"$(printf '%s' "$COMMAND" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g')"
-  for _t in "${_suffix_toks[@]}"; do
-    printf '%s\n' "$_t" | grep -qEi "$_SUFFIX_RE" || _PATH_RULES_CMD+="$_t "
-  done
+  _tr "$(printf '%s %s' "$COMMAND" "$_BASH_WORDS" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g')" ' \t' '\n\n'
+  # 語ごとに grep を起動すると、長いコマンドが hook の timeout を超える。1 行 1 語にして 1 回で除く
+  _PATH_RULES_CMD=$(printf '%s\n' "$_OUT" | grep -vEi "$_SUFFIX_RE")
+  [ $? -le 1 ] || { echo "grep failed" >&2; exit 1; }
 fi
 
 # 8. 秘密鍵・証明書ファイルへのアクセスをブロック (deny を ask より先に評価)

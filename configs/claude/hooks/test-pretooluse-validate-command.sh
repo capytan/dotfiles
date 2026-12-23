@@ -836,6 +836,12 @@ check deny "$(printf 'r\\\nm -rf x')"
 # git rm --cached の除外は元の文字列だけで判定する。引用符で割った --cached で rm -r を通さない
 check ask 'git rm --ca""ched x; rm -r important'
 check allow 'git rm -r --cached x'
+# 割った語は秘密のパスでも外して読む
+check ask 'cat .e""nv'
+check deny 'cat k.p""em'
+check allow "jq '.\"env\"' data.json"
+# 引用の中の区切りは segment を切らない
+check deny "git -c 'a=b|c' reset --ha\"\"rd"
 
 # --- 対象外の入力 ---
 check_raw allow 'tool_name=Read' '{"tool_name": "Read", "tool_input": {"file_path": "/etc/passwd"}}'
@@ -1004,6 +1010,19 @@ check allow "gh pr view 1 --jq .$_long && echo done"
 _start=$SECONDS
 check deny "echo \"${_long:0:8000}\" && git reset --hard"
 check_eq '8,000 文字の引用符の値は 10 秒以内に判定する' 1 "$((SECONDS - _start < 10))"
+_start=$SECONDS
+check ask "echo \"${_long:0:8000}\" && cat .e\"\"nv"
+check_eq '8,000 文字の値と割った語は 10 秒以内に判定する' 1 "$((SECONDS - _start < 10))"
+
+# --- awk が失敗したら allow にせず非 0 で止める ---
+_FAILAWK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failawk.XXXXXX")
+printf '#!/bin/sh\nexit 1\n' >"$_FAILAWK_DIR/awk"
+chmod +x "$_FAILAWK_DIR/awk"
+jq -nc '{tool_name: "Bash", tool_input: {command: "cat .e\"\"nv"}}' |
+  PATH="$_FAILAWK_DIR:$PATH" "$HOOK_BASH" "$HOOK" >/dev/null 2>&1
+check_eq 'awk の失敗: exit 1' 1 "$?"
+rm -f "$_FAILAWK_DIR/awk"
+rmdir "$_FAILAWK_DIR"
 
 # --- tr が失敗したら allow にせず非 0 で止める ---
 _FAILTR_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failtr.XXXXXX")
