@@ -860,6 +860,15 @@ check deny 'cat "a|"id_""rsa'
 check allow 'find "$d"/src -exec sed -n 1p {} \; -exec grep -i x {} \;'
 check allow "$(printf 'sed -n 1,20p a.md\nrg -n "foo|bar" -i --glob="*.md"')"
 check allow "$(printf 'git fetch\nmake clean\ncut -d"|" -f2 out.txt')"
+# find の終端でない `;` では segment を切らない
+check deny 'git -c a.b=";" reset --ha""rd'
+check ask 'git -c a.b=";" branch -""D x'
+check deny 'rm ";" -r""f x'
+check deny 'rm \; -r""f x'
+check allow 'find "$(pwd)"/src -exec sed -n 1p {} ";" -exec grep -i x {} \;'
+# 区切りを含む引用の後ろのファイル名の `-i...` は sed の in-place ではない
+check allow "sed 's/\\x1b\\[[0-9;]*m//g' \"\$TMPDIR/mason-install.log\" | grep -E 'failed|aborted'"
+check allow "sed -n 's|a|b|p' \"\$d\"/my-image.txt"
 # 区切りを含む検索語は、後ろの語とつながない
 check allow "rg 'git.*|.*reset.*--hard' --glob=\"*.sh\""
 

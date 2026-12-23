@@ -546,7 +546,8 @@ if [[ "$_COMMAND_JOINED_FLAT" =~ $_SPLIT_WORD_RE ]] || [[ "$_ORIG_COMMAND" =~ $_
 # 引用されていた空白は `_` にして 1 語に保つので、`jq '."env"'` の内側の引用符は残る。
 # keep=0 は segment で切る rules 用。区切り (`|;&` とバッククォート) を含む引用は全体を `_` にする
 # (中身を残すと、`|` で切れていた検索の正規表現が 1 つの segment につながる)。引用の外の改行と、
-# 単独の `\;` `";"` (find の終端) は `;` にする。
+# `;` にするのは、語全体が `\;` `";"` で、segment が find の -exec / -ok のときだけ。ほかで切ると
+# `rm ";" -rf` の後ろが読めなくなる。
 # keep=1 は秘密のパス用。引用の中身を残さないと `"R&D/"` の後ろのパスが消える。区切りは `:` にする
 # (`_` だと直後の `.env` が名前の一部に見える)
 _BASH_WORDS_AWK='
@@ -557,10 +558,20 @@ function add(c) {
   buf[++len] = index(" \t\n", c) ? "_" : c
 }
 function flush(   k) {
-  if (sep && !keep) printf "%s", (len == 1 && buf[1] == ";" ? ";" : "_")
+  if (sep && !keep) printf "%s", (whole && len == 1 && buf[1] == ";" && index(" \t\n", a[i + 1]) && in_find() ? ";" : "_")
   else for (k = 1; k <= len; k++) printf "%s", (index("|;&`", buf[k]) ? ":" : buf[k])
-  len = sep = 0
+  len = sep = whole = 0
 }
+# 一致した segment は覚える (`\;` が多いと毎回の連結が遅い)
+function in_find(   k, t) {
+  if (found == seg) return 1
+  for (k = seg; k < i; k++) t = t a[k]
+  if (t !~ /^[ \t\n{]*((do|then|time|command|sudo)[ \t]+)*([^ \t]*\/)?g?find[ \t].*[ \t]-(exec|ok)(dir)?[ \t]/) return 0
+  found = seg
+  return 1
+}
+# `$(...)` と `(...)` の中の区切りは、外側の segment の先頭を変えない
+function open_paren() { st = st "("; saved[length(st)] = seg; seg = i + 1 }
 function newline() { return keep ? " " : ";" }
 function heredoc_decl(   j, c, d) {
   j = i + 2
@@ -596,7 +607,7 @@ function heredoc_bodies(   k, j, line, t, end) {
 { s = s (NR > 1 ? "\n" : "") $0 }
 END {
   n = split(s, a, "")
-  start = 1
+  start = seg = 1
   for (i = 1; i <= n; i++) {
     c = a[i]
     q = top()
@@ -610,13 +621,13 @@ END {
       if (c == dq) { pop(); flush() }
       else if (c == bs && a[i + 1] == "\n") i++
       else if (c == bs && index(dq bs "$`", a[i + 1])) add(a[++i])
-      else if (c == "$" && a[i + 1] == "(") { flush(); printf "$("; st = st "("; i++; start = 1 }
+      else if (c == "$" && a[i + 1] == "(") { flush(); printf "$("; i++; open_paren(); start = 1 }
       else if (c == "`") { flush(); printf "`"; st = st "`"; start = 1 }
       else add(c)
     } else if (c == bs) {
       if (a[i + 1] == "\n") i++
       else {
-        lone = !keep && a[i + 1] == ";" && index(" \t", a[i - 1]) && index(" \t\n", a[i + 2])
+        lone = !keep && a[i + 1] == ";" && index(" \t\n", a[i - 1]) && index(" \t\n", a[i + 2]) && in_find()
         d = a[++i]
         if (index("|;&`", d)) d = lone ? ";" : (keep ? ":" : "_")
         else if (index(" \t", d)) d = "_"
@@ -627,14 +638,15 @@ END {
       while (i < n && a[i + 1] != "\n") i++
     } else if (c == "$" && a[i + 1] == sq) { st = st "A"; i++; start = 0 }
     else if (c == "$" && a[i + 1] == dq) { st = st dq; i++; start = 0 }
-    else if (c == sq || c == dq) { st = st c; start = 0 }
+    else if (c == sq || c == dq) { whole = (i == 1 || index(" \t\n", a[i - 1])); st = st c; start = 0 }
     else if (c == "<" && a[i + 1] == "<" && a[i + 2] == "<") { printf "<<<"; i += 2; start = 1 }
     else if (c == "<" && a[i + 1] == "<") { heredoc_decl(); start = 0 }
-    else if (c == "\n") { printf "%s", newline(); start = 1; if (nd) heredoc_bodies() }
+    else if (c == "\n") { printf "%s", newline(); start = 1; if (nd) heredoc_bodies(); seg = i + 1 }
     else {
-      if (c == "(") st = st "("
-      else if (c == ")" && q == "(") pop()
+      if (c == "(") open_paren()
+      else if (c == ")" && q == "(") { seg = saved[length(st)]; pop() }
       else if (c == "`") { if (q == "`") pop(); else st = st "`" }
+      else if (index(";|&", c)) seg = i + 1
       printf "%s", c
       start = index(" \t;|&()`", c) > 0
     }
@@ -663,7 +675,8 @@ fi
 _cmd_grep() {
   printf '%s\n' "$COMMAND" | grep -qE "$1" && return 0
   [ "$_USE_DEQ" = 1 ] || return 1
-  printf '%s\n' "$_DEQ" "$_BASH_WORDS" | grep -qE "$1"
+  printf '%s\n' "$_DEQ" | grep -qE "$1" && return 0
+  printf '%s\n' "$_BASH_WORDS" | grep -qE "${2:-$1}"
 }
 
 # 2. git reset --hard をブロック
@@ -708,7 +721,10 @@ fi
 # 6. sed の in-place 編集をブロック
 # - `-i`, `-i.bak`, `-i ''`, `-iBAK` (GNU sed attached suffix), `--in-place` を網羅
 # - パイプ内の read-only 用途 (git log | sed ...) や `sed -n 1,5p` は許可
-if _cmd_grep '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
+# _BASH_WORDS は区切りを含む引用が `_` になり後ろの引数まで読むので、`-i` の前に空白を求める
+# (ファイル名の `-image` を拾わない)
+if _cmd_grep '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)' \
+  '\b(g)?sed\b[[:space:]]([^|;&`]*[[:space:]])?(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
   deny "sed の in-place 編集 (-i / -iSUFFIX / --in-place) の代わりに Edit ツールを使用してください。read-only な用途 (sed -n, cmd | sed ...) は許可されています。"
 fi
 
