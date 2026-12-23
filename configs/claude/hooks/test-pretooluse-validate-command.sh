@@ -852,6 +852,14 @@ check ask 'echo "$(cat .e""nv)"'
 check ask "echo \$'it\\'s'; cat .e\"\"nv"
 check ask 'cat .e$"nv"'
 check ask "$(printf 'echo "a\\\\\n"; cat .e""nv')"
+# 区切りを含む引用の中のパスも読む
+check ask 'cat "R&D/.e""nv"'
+check deny 'cat "a;b/k.p""em"'
+check deny 'cat "a|"id_""rsa'
+# 改行と find の `\;` で segment を切る
+check allow 'find "$d"/src -exec sed -n 1p {} \; -exec grep -i x {} \;'
+check allow "$(printf 'sed -n 1,20p a.md\nrg -n "foo|bar" -i --glob="*.md"')"
+check allow "$(printf 'git fetch\nmake clean\ncut -d"|" -f2 out.txt')"
 # 区切りを含む検索語は、後ろの語とつながない
 check allow "rg 'git.*|.*reset.*--hard' --glob=\"*.sh\""
 

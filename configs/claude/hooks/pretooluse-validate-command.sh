@@ -544,8 +544,11 @@ _USE_DEQ=0
 if [[ "$_COMMAND_JOINED_FLAT" =~ $_SPLIT_WORD_RE ]] || [[ "$_ORIG_COMMAND" =~ $_NL_SPLIT_RE ]]; then _USE_DEQ=1; fi
 # bash と同じ規則で引用符と `\` を外したコピー。コメントと heredoc の本文は引用の状態を変えない。
 # 引用されていた空白は `_` にして 1 語に保つので、`jq '."env"'` の内側の引用符は残る。
-# 区切り (`|;&` とバッククォート) を含む引用は全体を `_` にする。中身を残すと、`|` で切れていた
-# 検索の正規表現が 1 つの segment につながる
+# keep=0 は segment で切る rules 用。区切り (`|;&` とバッククォート) を含む引用は全体を `_` にする
+# (中身を残すと、`|` で切れていた検索の正規表現が 1 つの segment につながる)。引用の外の改行と、
+# 単独の `\;` `";"` (find の終端) は `;` にする。
+# keep=1 は秘密のパス用。引用の中身を残さないと `"R&D/"` の後ろのパスが消える。区切りは `:` にする
+# (`_` だと直後の `.env` が名前の一部に見える)
 _BASH_WORDS_AWK='
 function top() { return substr(st, length(st)) }
 function pop() { st = substr(st, 1, length(st) - 1) }
@@ -554,10 +557,11 @@ function add(c) {
   buf[++len] = index(" \t\n", c) ? "_" : c
 }
 function flush(   k) {
-  if (sep) printf "_"
-  else for (k = 1; k <= len; k++) printf "%s", buf[k]
+  if (sep && !keep) printf "%s", (len == 1 && buf[1] == ";" ? ";" : "_")
+  else for (k = 1; k <= len; k++) printf "%s", (index("|;&`", buf[k]) ? ":" : buf[k])
   len = sep = 0
 }
+function newline() { return keep ? " " : ";" }
 function heredoc_decl(   j, c, d) {
   j = i + 2
   if (a[j] == "-") j++
@@ -584,7 +588,7 @@ function heredoc_bodies(   k, j, line, t, end) {
       line = ""
     }
     if (!end) break
-    for (j = i + 1; j <= end; j++) printf "%s", (a[j] == "\n" ? " " : a[j])
+    for (j = i + 1; j <= end; j++) printf "%s", (a[j] == "\n" ? newline() : a[j])
     i = end
   }
   nd = 0
@@ -611,7 +615,14 @@ END {
       else add(c)
     } else if (c == bs) {
       if (a[i + 1] == "\n") i++
-      else { d = a[++i]; printf "%s", (index(" \t|;&`", d) ? "_" : d); start = 0 }
+      else {
+        lone = !keep && a[i + 1] == ";" && index(" \t", a[i - 1]) && index(" \t\n", a[i + 2])
+        d = a[++i]
+        if (index("|;&`", d)) d = lone ? ";" : (keep ? ":" : "_")
+        else if (index(" \t", d)) d = "_"
+        printf "%s", d
+        start = 0
+      }
     } else if (c == "#" && start) {
       while (i < n && a[i + 1] != "\n") i++
     } else if (c == "$" && a[i + 1] == sq) { st = st "A"; i++; start = 0 }
@@ -619,7 +630,7 @@ END {
     else if (c == sq || c == dq) { st = st c; start = 0 }
     else if (c == "<" && a[i + 1] == "<" && a[i + 2] == "<") { printf "<<<"; i += 2; start = 1 }
     else if (c == "<" && a[i + 1] == "<") { heredoc_decl(); start = 0 }
-    else if (c == "\n") { printf " "; start = 1; if (nd) heredoc_bodies() }
+    else if (c == "\n") { printf "%s", newline(); start = 1; if (nd) heredoc_bodies() }
     else {
       if (c == "(") st = st "("
       else if (c == ")" && q == "(") pop()
@@ -631,17 +642,23 @@ END {
   flush()
   printf "x"
 }'
+# _bash_words <keep>。$_WORDS_SRC を読み、結果を _OUT に入れる
+_bash_words() {
+  _OUT=$(printf '%s' "$_WORDS_SRC" |
+    LC_ALL=C awk -v keep="$1" -v sq="'" -v dq='"' -v bs='\\' "$_BASH_WORDS_AWK") || { echo "awk failed" >&2; exit 1; }
+  # 末尾の x が無ければ awk は最後まで走っていない
+  [ "${_OUT%x}" != "$_OUT" ] || { echo "awk failed" >&2; exit 1; }
+  _OUT=${_OUT%x}
+}
 _BASH_WORDS=""
 if [ "$_USE_DEQ" = 1 ]; then
   # message の値を消すのはこのコピーでもそろえる。`\"` を値の終わりと読むと引用の対応がずれる。
   # 元の判定の正規表現は変えない (変えると今の deny が allow になる)
   _MSG_FLAG_VALUE_RE="((^|[[:space:]])(-m|-b|-t|--message|--body|--title|--notes|--description)([[:space:]]+|=))('[^']*'|\"([^\"\\\\]|\\\\.)*\")"
   _strip_flag_values "$_COMMAND_BEFORE_FLAGS"
-  _BASH_WORDS=$(printf '%s' "$_STRIPPED" |
-    LC_ALL=C awk -v sq="'" -v dq='"' -v bs='\\' "$_BASH_WORDS_AWK") || { echo "awk failed" >&2; exit 1; }
-  # 末尾の x が無ければ awk は最後まで走っていない
-  [ "${_BASH_WORDS%x}" != "$_BASH_WORDS" ] || { echo "awk failed" >&2; exit 1; }
-  _BASH_WORDS=${_BASH_WORDS%x}
+  _WORDS_SRC=$_STRIPPED
+  _bash_words 0
+  _BASH_WORDS=$_OUT
 fi
 _cmd_grep() {
   printf '%s\n' "$COMMAND" | grep -qE "$1" && return 0
@@ -782,7 +799,9 @@ _PATH_RULES_CMD=$COMMAND
 _SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
 if [ "$_skip_path_rules" = "0" ]; then
   # `-F.env` のように option に値をつなげた形は、`.env` の直前が英字で名前の一部に見えるので分ける
-  _spaced=$(printf '%s %s' "$COMMAND" "$_BASH_WORDS" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g') ||
+  _OUT=""
+  [ "$_USE_DEQ" = 0 ] || _bash_words 1
+  _spaced=$(printf '%s %s' "$COMMAND" "$_OUT" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g') ||
     { echo "sed failed" >&2; exit 1; }
   _tr "$_spaced" ' \t' '\n\n'
   # 語ごとに grep を起動すると、長いコマンドが hook の timeout を超える。1 行 1 語にして 1 回で除く
