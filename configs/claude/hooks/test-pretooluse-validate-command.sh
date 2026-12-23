@@ -840,8 +840,20 @@ check allow 'git rm -r --cached x'
 check ask 'cat .e""nv'
 check deny 'cat k.p""em'
 check allow "jq '.\"env\"' data.json"
-# 引用の中の区切りは segment を切らない
+# 語を割ったコマンドでは、引用の中の区切りは segment を切らない
 check deny "git -c 'a=b|c' reset --ha\"\"rd"
+# 閉じない引用符のあるコメントと heredoc の本文は、後ろの引用の対応を変えない
+check ask "$(printf '# don\047t\ncat .e""nv')"
+check ask "$(printf 'python3 - <<EOF\n# don\047t\nEOF\ncat .e""nv')"
+# `\"` を含む message の後ろ
+check ask 'git commit -m "say \"hi" && cat .e""nv'
+# 二重引用符の中の $(...)、$'..'、$".."、`\\` と改行の後ろ
+check ask 'echo "$(cat .e""nv)"'
+check ask "echo \$'it\\'s'; cat .e\"\"nv"
+check ask 'cat .e$"nv"'
+check ask "$(printf 'echo "a\\\\\n"; cat .e""nv')"
+# 区切りを含む検索語は、後ろの語とつながない
+check allow "rg 'git.*|.*reset.*--hard' --glob=\"*.sh\""
 
 # --- 対象外の入力 ---
 check_raw allow 'tool_name=Read' '{"tool_name": "Read", "tool_input": {"file_path": "/etc/passwd"}}'
@@ -1023,6 +1035,21 @@ jq -nc '{tool_name: "Bash", tool_input: {command: "cat .e\"\"nv"}}' |
 check_eq 'awk の失敗: exit 1' 1 "$?"
 rm -f "$_FAILAWK_DIR/awk"
 rmdir "$_FAILAWK_DIR"
+
+# --- sed が失敗したら allow にせず非 0 で止める。awk が何も出さず成功しても止める ---
+_FAILCMD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failcmd.XXXXXX")
+# fail_shim <command> <exit> <hook に渡すコマンド>
+fail_shim() {
+  printf '#!/bin/sh\nexit %s\n' "$2" >"$_FAILCMD_DIR/$1"
+  chmod +x "$_FAILCMD_DIR/$1"
+  jq -nc --arg c "$3" '{tool_name: "Bash", tool_input: {command: $c}}' |
+    PATH="$_FAILCMD_DIR:$PATH" "$HOOK_BASH" "$HOOK" >/dev/null 2>&1
+  check_eq "$1 が exit $2: exit 1" 1 "$?"
+  rm -f "$_FAILCMD_DIR/$1"
+}
+fail_shim sed 1 'cat k.pem'
+fail_shim awk 0 'cat .e""nv'
+rmdir "$_FAILCMD_DIR"
 
 # --- tr が失敗したら allow にせず非 0 で止める ---
 _FAILTR_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failtr.XXXXXX")

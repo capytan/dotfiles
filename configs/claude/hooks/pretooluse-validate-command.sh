@@ -224,6 +224,8 @@ _strip_flag_values() {
   _STRIPPED=$out$rest
 }
 
+_COMMAND_BEFORE_FLAGS=$COMMAND
+
 # guard: 引用符付きの message 系フラグを含まないコマンドは丸ごと飛ばす
 if [[ "$COMMAND" =~ $_MSG_FLAG_VALUE_RE ]]; then
   _strip_flag_values "$COMMAND"
@@ -540,30 +542,106 @@ _SPLIT_WORD_RE=$'[^[:space:]\'"\\\\][\'"\\\\]+[^[:space:]\'"\\\\]'
 _NL_SPLIT_RE=$'[^[:space:]]\\\\\n[^[:space:]]'
 _USE_DEQ=0
 if [[ "$_COMMAND_JOINED_FLAT" =~ $_SPLIT_WORD_RE ]] || [[ "$_ORIG_COMMAND" =~ $_NL_SPLIT_RE ]]; then _USE_DEQ=1; fi
-# bash と同じ規則で引用符と `\` を外したコピー。引用されていた空白と区切りは `_` にして 1 語に保つので、
-# `jq '."env"'` のような引用の中の引用符が残り、検索語や式が一致しない
+# bash と同じ規則で引用符と `\` を外したコピー。コメントと heredoc の本文は引用の状態を変えない。
+# 引用されていた空白は `_` にして 1 語に保つので、`jq '."env"'` の内側の引用符は残る。
+# 区切り (`|;&` とバッククォート) を含む引用は全体を `_` にする。中身を残すと、`|` で切れていた
+# 検索の正規表現が 1 つの segment につながる
 _BASH_WORDS_AWK='
-function lit(c) { return index(" \t\n|;&`", c) ? "_" : c }
+function top() { return substr(st, length(st)) }
+function pop() { st = substr(st, 1, length(st) - 1) }
+function add(c) {
+  if (index("|;&`", c)) sep = 1
+  buf[++len] = index(" \t\n", c) ? "_" : c
+}
+function flush(   k) {
+  if (sep) printf "_"
+  else for (k = 1; k <= len; k++) printf "%s", buf[k]
+  len = sep = 0
+}
+function heredoc_decl(   j, c, d) {
+  j = i + 2
+  if (a[j] == "-") j++
+  while (a[j] == " " || a[j] == "\t") j++
+  for (; j <= n; j++) {
+    c = a[j]
+    if (index(" \t\n;|&()<>", c)) break
+    if (c != sq && c != dq && c != bs) d = d c
+  }
+  if (d != "") delim[++nd] = d
+  printf "<<"
+  i = j - 1
+}
+# 終端の行が無い `<<` は heredoc でないので、読み飛ばさない
+function heredoc_bodies(   k, j, line, t, end) {
+  for (k = 1; k <= nd; k++) {
+    end = 0
+    line = ""
+    for (j = i + 1; j <= n + 1; j++) {
+      if (j <= n && a[j] != "\n") { line = line a[j]; continue }
+      t = line
+      sub(/^[ \t]+/, "", t)
+      if (t == delim[k]) { end = j; break }
+      line = ""
+    }
+    if (!end) break
+    for (j = i + 1; j <= end; j++) printf "%s", (a[j] == "\n" ? " " : a[j])
+    i = end
+  }
+  nd = 0
+}
 { s = s (NR > 1 ? "\n" : "") $0 }
 END {
   n = split(s, a, "")
+  start = 1
   for (i = 1; i <= n; i++) {
     c = a[i]
-    if (q == sq) { if (c == sq) q = ""; else printf "%s", lit(c) }
-    else if (q == dq) {
-      if (c == dq) q = ""
-      else if (c == bs && index(dq bs "$`", a[i + 1])) printf "%s", lit(a[++i])
-      else printf "%s", lit(c)
+    q = top()
+    if (q == sq) {
+      if (c == sq) { pop(); flush() } else add(c)
+    } else if (q == "A") {
+      if (c == sq) { pop(); flush() }
+      else if (c == bs) add(a[++i])
+      else add(c)
+    } else if (q == dq) {
+      if (c == dq) { pop(); flush() }
+      else if (c == bs && a[i + 1] == "\n") i++
+      else if (c == bs && index(dq bs "$`", a[i + 1])) add(a[++i])
+      else if (c == "$" && a[i + 1] == "(") { flush(); printf "$("; st = st "("; i++; start = 1 }
+      else if (c == "`") { flush(); printf "`"; st = st "`"; start = 1 }
+      else add(c)
+    } else if (c == bs) {
+      if (a[i + 1] == "\n") i++
+      else { d = a[++i]; printf "%s", (index(" \t|;&`", d) ? "_" : d); start = 0 }
+    } else if (c == "#" && start) {
+      while (i < n && a[i + 1] != "\n") i++
+    } else if (c == "$" && a[i + 1] == sq) { st = st "A"; i++; start = 0 }
+    else if (c == "$" && a[i + 1] == dq) { st = st dq; i++; start = 0 }
+    else if (c == sq || c == dq) { st = st c; start = 0 }
+    else if (c == "<" && a[i + 1] == "<" && a[i + 2] == "<") { printf "<<<"; i += 2; start = 1 }
+    else if (c == "<" && a[i + 1] == "<") { heredoc_decl(); start = 0 }
+    else if (c == "\n") { printf " "; start = 1; if (nd) heredoc_bodies() }
+    else {
+      if (c == "(") st = st "("
+      else if (c == ")" && q == "(") pop()
+      else if (c == "`") { if (q == "`") pop(); else st = st "`" }
+      printf "%s", c
+      start = index(" \t;|&()`", c) > 0
     }
-    else if (c == sq || c == dq) q = c
-    else if (c == bs) printf "%s", lit(a[++i])
-    else printf "%s", (c == "\n" ? " " : c)
   }
+  flush()
+  printf "x"
 }'
 _BASH_WORDS=""
 if [ "$_USE_DEQ" = 1 ]; then
-  _BASH_WORDS=$(printf '%s' "$_COMMAND_JOINED" |
+  # message の値を消すのはこのコピーでもそろえる。`\"` を値の終わりと読むと引用の対応がずれる。
+  # 元の判定の正規表現は変えない (変えると今の deny が allow になる)
+  _MSG_FLAG_VALUE_RE="((^|[[:space:]])(-m|-b|-t|--message|--body|--title|--notes|--description)([[:space:]]+|=))('[^']*'|\"([^\"\\\\]|\\\\.)*\")"
+  _strip_flag_values "$_COMMAND_BEFORE_FLAGS"
+  _BASH_WORDS=$(printf '%s' "$_STRIPPED" |
     LC_ALL=C awk -v sq="'" -v dq='"' -v bs='\\' "$_BASH_WORDS_AWK") || { echo "awk failed" >&2; exit 1; }
+  # 末尾の x が無ければ awk は最後まで走っていない
+  [ "${_BASH_WORDS%x}" != "$_BASH_WORDS" ] || { echo "awk failed" >&2; exit 1; }
+  _BASH_WORDS=${_BASH_WORDS%x}
 fi
 _cmd_grep() {
   printf '%s\n' "$COMMAND" | grep -qE "$1" && return 0
@@ -704,7 +782,9 @@ _PATH_RULES_CMD=$COMMAND
 _SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
 if [ "$_skip_path_rules" = "0" ]; then
   # `-F.env` のように option に値をつなげた形は、`.env` の直前が英字で名前の一部に見えるので分ける
-  _tr "$(printf '%s %s' "$COMMAND" "$_BASH_WORDS" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g')" ' \t' '\n\n'
+  _spaced=$(printf '%s %s' "$COMMAND" "$_BASH_WORDS" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g') ||
+    { echo "sed failed" >&2; exit 1; }
+  _tr "$_spaced" ' \t' '\n\n'
   # 語ごとに grep を起動すると、長いコマンドが hook の timeout を超える。1 行 1 語にして 1 回で除く
   _PATH_RULES_CMD=$(printf '%s\n' "$_OUT" | grep -vEi "$_SUFFIX_RE")
   [ $? -le 1 ] || { echo "grep failed" >&2; exit 1; }
