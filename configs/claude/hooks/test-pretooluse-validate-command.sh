@@ -836,6 +836,51 @@ check deny "$(printf 'r\\\nm -rf x')"
 # git rm --cached の除外は元の文字列だけで判定する。引用符で割った --cached で rm -r を通さない
 check ask 'git rm --ca""ched x; rm -r important'
 check allow 'git rm -r --cached x'
+# 割った語は秘密のパスでも外して読む
+check ask 'cat .e""nv'
+check deny 'cat k.p""em'
+check allow "jq '.\"env\"' data.json"
+# 語を割ったコマンドでは、引用の中の区切りは segment を切らない
+check deny "git -c 'a=b|c' reset --ha\"\"rd"
+# 閉じない引用符のあるコメントと heredoc の本文は、後ろの引用の対応を変えない
+check ask "$(printf '# don\047t\ncat .e""nv')"
+check ask "$(printf 'python3 - <<EOF\n# don\047t\nEOF\ncat .e""nv')"
+# `\"` を含む message の後ろ
+check ask 'git commit -m "say \"hi" && cat .e""nv'
+# 二重引用符の中の $(...)、$'..'、$".."、`\\` と改行の後ろ
+check ask 'echo "$(cat .e""nv)"'
+check ask "echo \$'it\\'s'; cat .e\"\"nv"
+check ask 'cat .e$"nv"'
+check ask "$(printf 'echo "a\\\\\n"; cat .e""nv')"
+# 区切りを含む引用の中のパスも読む
+check ask 'cat "R&D/.e""nv"'
+check deny 'cat "a;b/k.p""em"'
+check deny 'cat "a|"id_""rsa'
+# 改行と find の `\;` で segment を切る
+check allow 'find "$d"/src -exec sed -n 1p {} \; -exec grep -i x {} \;'
+check allow "$(printf 'sed -n 1,20p a.md\nrg -n "foo|bar" -i --glob="*.md"')"
+check allow "$(printf 'git fetch\nmake clean\ncut -d"|" -f2 out.txt')"
+# find の終端でない `;` では segment を切らない
+check deny 'git -c a.b=";" reset --ha""rd'
+check ask 'git -c a.b=";" branch -""D x'
+check deny 'rm ";" -r""f x'
+check deny 'rm \; -r""f x'
+check allow 'find "$(pwd)"/src -exec sed -n 1p {} ";" -exec grep -i x {} \;'
+# find の前の代入やラッパー、`2>&1`、case、バッククォート、行継続があっても終端を読む
+_find_tail='-exec sed -n 1p {} \; -exec grep -i x {} \;'
+for _pre in 'LC_ALL=C ' 'env ' 'nice ' 'timeout 5 ' 'sudo -u a ' '! ' 'if ' 'until ' 'case x in a) '; do
+  check allow "${_pre}find \"\$d\"/src $_find_tail"
+done
+check allow "find \"\$d\"/src 2>&1 $_find_tail"
+check allow "x=\`find \"\$d\"/src $_find_tail\`"
+check allow "find \"\`pwd\`\"/src $_find_tail"
+check allow "$(printf 'find "$d"/src \\\n-exec sed -n 1p {} \\;\\\n -exec grep -i x {} \\;')"
+check deny 'echo find -exec; rm ";" -r""f x'
+# 区切りを含む引用の後ろのファイル名の `-i...` は sed の in-place ではない
+check allow "sed 's/\\x1b\\[[0-9;]*m//g' \"\$TMPDIR/mason-install.log\" | grep -E 'failed|aborted'"
+check allow "sed -n 's|a|b|p' \"\$d\"/my-image.txt"
+# 区切りを含む検索語は、後ろの語とつながない
+check allow "rg 'git.*|.*reset.*--hard' --glob=\"*.sh\""
 
 # --- 対象外の入力 ---
 check_raw allow 'tool_name=Read' '{"tool_name": "Read", "tool_input": {"file_path": "/etc/passwd"}}'
@@ -1004,6 +1049,34 @@ check allow "gh pr view 1 --jq .$_long && echo done"
 _start=$SECONDS
 check deny "echo \"${_long:0:8000}\" && git reset --hard"
 check_eq '8,000 文字の引用符の値は 10 秒以内に判定する' 1 "$((SECONDS - _start < 10))"
+_start=$SECONDS
+check ask "echo \"${_long:0:8000}\" && cat .e\"\"nv"
+check_eq '8,000 文字の値と割った語は 10 秒以内に判定する' 1 "$((SECONDS - _start < 10))"
+
+# --- awk が失敗したら allow にせず非 0 で止める ---
+_FAILAWK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failawk.XXXXXX")
+printf '#!/bin/sh\nexit 1\n' >"$_FAILAWK_DIR/awk"
+chmod +x "$_FAILAWK_DIR/awk"
+jq -nc '{tool_name: "Bash", tool_input: {command: "cat .e\"\"nv"}}' |
+  PATH="$_FAILAWK_DIR:$PATH" "$HOOK_BASH" "$HOOK" >/dev/null 2>&1
+check_eq 'awk の失敗: exit 1' 1 "$?"
+rm -f "$_FAILAWK_DIR/awk"
+rmdir "$_FAILAWK_DIR"
+
+# --- sed が失敗したら allow にせず非 0 で止める。awk が何も出さず成功しても止める ---
+_FAILCMD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failcmd.XXXXXX")
+# fail_shim <command> <exit> <hook に渡すコマンド>
+fail_shim() {
+  printf '#!/bin/sh\nexit %s\n' "$2" >"$_FAILCMD_DIR/$1"
+  chmod +x "$_FAILCMD_DIR/$1"
+  jq -nc --arg c "$3" '{tool_name: "Bash", tool_input: {command: $c}}' |
+    PATH="$_FAILCMD_DIR:$PATH" "$HOOK_BASH" "$HOOK" >/dev/null 2>&1
+  check_eq "$1 が exit $2: exit 1" 1 "$?"
+  rm -f "$_FAILCMD_DIR/$1"
+}
+fail_shim sed 1 'cat k.pem'
+fail_shim awk 0 'cat .e""nv'
+rmdir "$_FAILCMD_DIR"
 
 # --- tr が失敗したら allow にせず非 0 で止める ---
 _FAILTR_DIR=$(mktemp -d "${TMPDIR:-/tmp}/failtr.XXXXXX")

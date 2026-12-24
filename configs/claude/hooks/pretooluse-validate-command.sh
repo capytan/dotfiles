@@ -224,6 +224,8 @@ _strip_flag_values() {
   _STRIPPED=$out$rest
 }
 
+_COMMAND_BEFORE_FLAGS=$COMMAND
+
 # guard: 引用符付きの message 系フラグを含まないコマンドは丸ごと飛ばす
 if [[ "$COMMAND" =~ $_MSG_FLAG_VALUE_RE ]]; then
   _strip_flag_values "$COMMAND"
@@ -540,10 +542,154 @@ _SPLIT_WORD_RE=$'[^[:space:]\'"\\\\][\'"\\\\]+[^[:space:]\'"\\\\]'
 _NL_SPLIT_RE=$'[^[:space:]]\\\\\n[^[:space:]]'
 _USE_DEQ=0
 if [[ "$_COMMAND_JOINED_FLAT" =~ $_SPLIT_WORD_RE ]] || [[ "$_ORIG_COMMAND" =~ $_NL_SPLIT_RE ]]; then _USE_DEQ=1; fi
+# bash と同じ規則で引用符と `\` を外したコピー。コメントと heredoc の本文は引用の状態を変えない。
+# 引用されていた空白は `_` にして 1 語に保つので、`jq '."env"'` の内側の引用符は残る。
+# keep=0 は segment で切る rules 用。区切り (`|;&` とバッククォート) を含む引用は全体を `_` にする
+# (中身を残すと、`|` で切れていた検索の正規表現が 1 つの segment につながる)。引用の外の改行と、
+# `;` にするのは、語全体が `\;` `";"` で、segment が find の -exec / -ok のときだけ。ほかで切ると
+# `rm ";" -rf` の後ろが読めなくなる。
+# keep=1 は秘密のパス用。引用の中身を残さないと `"R&D/"` の後ろのパスが消える。区切りは `:` にする
+# (`_` だと直後の `.env` が名前の一部に見える)
+_BASH_WORDS_AWK='
+function top() { return substr(st, length(st)) }
+function pop() { st = substr(st, 1, length(st) - 1) }
+function add(c) {
+  if (index("|;&`", c)) sep = 1
+  buf[++len] = index(" \t\n", c) ? "_" : c
+}
+function flush(   k) {
+  if (sep && !keep) printf "%s", (whole && len == 1 && buf[1] == ";" && index(" \t\n", a[i + 1]) && in_find() ? ";" : "_")
+  else for (k = 1; k <= len; k++) printf "%s", (index("|;&`", buf[k]) ? ":" : buf[k])
+  len = sep = whole = 0
+}
+# 代入と、option や秒数を取るラッパーの語を読み飛ばして find を探す
+BEGIN {
+  assign = "[A-Za-z_][A-Za-z0-9_]*=(" dq "[^" dq "]*" dq "|" sq "[^" sq "]*" sq "|[^ \t\n])*"
+  wrapper = "(env|nice|timeout|sudo|nohup|stdbuf|time|command|xargs|do|then|else|if|elif|while|until|!)([ \t\n]+-[^ \t\n]*([ \t\n]+[^- \t\n][^ \t\n]*)?)*([ \t\n]+[0-9]+[smhd]?)?"
+  head = "^[ \t\n{]*((" assign "|" wrapper ")[ \t\n]+)*([^ \t\n]*/)?g?find[ \t\n]"
+}
+# 行継続を除いた segment を読み足しながら判定する。find でない segment は覚える
+# (`\;` が多いと毎回の連結が遅い)。state: 0 未判定 / 1 find / 2 find の -exec / -1 find でない
+function in_find() {
+  if (seg != cseg) { cseg = upto = seg; text = ""; state = 0 }
+  if (state == -1 || state == 2) return state == 2
+  for (; upto < i; upto++) {
+    if (a[upto] == bs && a[upto + 1] == "\n") upto++
+    else text = text a[upto]
+  }
+  if (state == 0) state = (text ~ head) ? 1 : -1
+  if (state == 1 && text ~ /[ \t\n]-(exec|ok)(dir)?[ \t\n]/) state = 2
+  return state == 2
+}
+# `$(...)`、バッククォート、`(...)` の中の区切りは、外側の segment の先頭を変えない
+function open_group(c) { st = st c; saved[length(st)] = seg; seg = i + 1 }
+function close_group() { seg = saved[length(st)]; pop() }
+function newline() { return keep ? " " : ";" }
+function heredoc_decl(   j, c, d) {
+  j = i + 2
+  if (a[j] == "-") j++
+  while (a[j] == " " || a[j] == "\t") j++
+  for (; j <= n; j++) {
+    c = a[j]
+    if (index(" \t\n;|&()<>", c)) break
+    if (c != sq && c != dq && c != bs) d = d c
+  }
+  if (d != "") delim[++nd] = d
+  printf "<<"
+  i = j - 1
+}
+# 終端の行が無い `<<` は heredoc でないので、読み飛ばさない
+function heredoc_bodies(   k, j, line, t, end) {
+  for (k = 1; k <= nd; k++) {
+    end = 0
+    line = ""
+    for (j = i + 1; j <= n + 1; j++) {
+      if (j <= n && a[j] != "\n") { line = line a[j]; continue }
+      t = line
+      sub(/^[ \t]+/, "", t)
+      if (t == delim[k]) { end = j; break }
+      line = ""
+    }
+    if (!end) break
+    for (j = i + 1; j <= end; j++) printf "%s", (a[j] == "\n" ? newline() : a[j])
+    i = end
+  }
+  nd = 0
+}
+{ s = s (NR > 1 ? "\n" : "") $0 }
+END {
+  n = split(s, a, "")
+  start = seg = 1
+  for (i = 1; i <= n; i++) {
+    c = a[i]
+    q = top()
+    if (q == sq) {
+      if (c == sq) { pop(); flush() } else add(c)
+    } else if (q == "A") {
+      if (c == sq) { pop(); flush() }
+      else if (c == bs) add(a[++i])
+      else add(c)
+    } else if (q == dq) {
+      if (c == dq) { pop(); flush() }
+      else if (c == bs && a[i + 1] == "\n") i++
+      else if (c == bs && index(dq bs "$`", a[i + 1])) add(a[++i])
+      else if (c == "$" && a[i + 1] == "(") { flush(); printf "$("; i++; open_group("("); start = 1 }
+      else if (c == "`") { flush(); printf "`"; open_group("`"); start = 1 }
+      else add(c)
+    } else if (c == bs) {
+      if (a[i + 1] == "\n") i++
+      else {
+        lone = !keep && a[i + 1] == ";" && index(" \t\n", a[i - 1]) && (index(" \t\n", a[i + 2]) || (a[i + 2] == bs && a[i + 3] == "\n")) && in_find()
+        d = a[++i]
+        if (index("|;&`", d)) d = lone ? ";" : (keep ? ":" : "_")
+        else if (index(" \t", d)) d = "_"
+        printf "%s", d
+        start = 0
+      }
+    } else if (c == "#" && start) {
+      while (i < n && a[i + 1] != "\n") i++
+    } else if (c == "$" && a[i + 1] == sq) { st = st "A"; i++; start = 0 }
+    else if (c == "$" && a[i + 1] == dq) { st = st dq; i++; start = 0 }
+    else if (c == sq || c == dq) { whole = (i == 1 || index(" \t\n", a[i - 1])); st = st c; start = 0 }
+    else if (c == "<" && a[i + 1] == "<" && a[i + 2] == "<") { printf "<<<"; i += 2; start = 1 }
+    else if (c == "<" && a[i + 1] == "<") { heredoc_decl(); start = 0 }
+    else if (c == "\n") { printf "%s", newline(); start = 1; if (nd) heredoc_bodies(); seg = i + 1 }
+    else {
+      if (c == "(") open_group("(")
+      else if (c == ")" && q == "(") close_group()
+      else if (c == "`") { if (q == "`") close_group(); else open_group("`") }
+      # `)` だけなら case のパターンの終わり。`2>&1` の `&` は区切りでない
+      else if (c == ")" || c == ";" || c == "|" || (c == "&" && a[i - 1] != ">" && a[i - 1] != "<" && a[i + 1] != ">")) seg = i + 1
+      printf "%s", c
+      start = index(" \t;|&()`", c) > 0
+    }
+  }
+  flush()
+  printf "x"
+}'
+# _bash_words <keep>。$_WORDS_SRC を読み、結果を _OUT に入れる
+_bash_words() {
+  _OUT=$(printf '%s' "$_WORDS_SRC" |
+    LC_ALL=C awk -v keep="$1" -v sq="'" -v dq='"' -v bs='\\' "$_BASH_WORDS_AWK") || { echo "awk failed" >&2; exit 1; }
+  # 末尾の x が無ければ awk は最後まで走っていない
+  [ "${_OUT%x}" != "$_OUT" ] || { echo "awk failed" >&2; exit 1; }
+  _OUT=${_OUT%x}
+}
+_BASH_WORDS=""
+if [ "$_USE_DEQ" = 1 ]; then
+  # message の値を消すのはこのコピーでもそろえる。`\"` を値の終わりと読むと引用の対応がずれる。
+  # 元の判定の正規表現は変えない (変えると今の deny が allow になる)
+  _MSG_FLAG_VALUE_RE="((^|[[:space:]])(-m|-b|-t|--message|--body|--title|--notes|--description)([[:space:]]+|=))('[^']*'|\"([^\"\\\\]|\\\\.)*\")"
+  _strip_flag_values "$_COMMAND_BEFORE_FLAGS"
+  _WORDS_SRC=$_STRIPPED
+  _bash_words 0
+  _BASH_WORDS=$_OUT
+fi
 _cmd_grep() {
   printf '%s\n' "$COMMAND" | grep -qE "$1" && return 0
   [ "$_USE_DEQ" = 1 ] || return 1
-  printf '%s\n' "$_DEQ" | grep -qE "$1"
+  printf '%s\n' "$_DEQ" | grep -qE "$1" && return 0
+  printf '%s\n' "$_BASH_WORDS" | grep -qE "${2:-$1}"
 }
 
 # 2. git reset --hard をブロック
@@ -588,7 +734,10 @@ fi
 # 6. sed の in-place 編集をブロック
 # - `-i`, `-i.bak`, `-i ''`, `-iBAK` (GNU sed attached suffix), `--in-place` を網羅
 # - パイプ内の read-only 用途 (git log | sed ...) や `sed -n 1,5p` は許可
-if _cmd_grep '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
+# _BASH_WORDS は区切りを含む引用が `_` になり後ろの引数まで読むので、`-i` の前に空白を求める
+# (ファイル名の `-image` を拾わない)
+if _cmd_grep '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)' \
+  '\b(g)?sed\b[[:space:]]([^|;&`]*[[:space:]])?(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
   deny "sed の in-place 編集 (-i / -iSUFFIX / --in-place) の代わりに Edit ツールを使用してください。read-only な用途 (sed -n, cmd | sed ...) は許可されています。"
 fi
 
@@ -678,12 +827,15 @@ esac
 _PATH_RULES_CMD=$COMMAND
 _SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
 if [ "$_skip_path_rules" = "0" ]; then
-  _PATH_RULES_CMD=""
   # `-F.env` のように option に値をつなげた形は、`.env` の直前が英字で名前の一部に見えるので分ける
-  read -r -a _suffix_toks <<<"$(printf '%s' "$COMMAND" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g')"
-  for _t in "${_suffix_toks[@]}"; do
-    printf '%s\n' "$_t" | grep -qEi "$_SUFFIX_RE" || _PATH_RULES_CMD+="$_t "
-  done
+  _OUT=""
+  [ "$_USE_DEQ" = 0 ] || _bash_words 1
+  _spaced=$(printf '%s %s' "$COMMAND" "$_OUT" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g') ||
+    { echo "sed failed" >&2; exit 1; }
+  _tr "$_spaced" ' \t' '\n\n'
+  # 語ごとに grep を起動すると、長いコマンドが hook の timeout を超える。1 行 1 語にして 1 回で除く
+  _PATH_RULES_CMD=$(printf '%s\n' "$_OUT" | grep -vEi "$_SUFFIX_RE")
+  [ $? -le 1 ] || { echo "grep failed" >&2; exit 1; }
 fi
 
 # 8. 秘密鍵・証明書ファイルへのアクセスをブロック (deny を ask より先に評価)
