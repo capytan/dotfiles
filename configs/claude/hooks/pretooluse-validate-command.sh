@@ -562,16 +562,28 @@ function flush(   k) {
   else for (k = 1; k <= len; k++) printf "%s", (index("|;&`", buf[k]) ? ":" : buf[k])
   len = sep = whole = 0
 }
-# 一致した segment は覚える (`\;` が多いと毎回の連結が遅い)
-function in_find(   k, t) {
-  if (found == seg) return 1
-  for (k = seg; k < i; k++) t = t a[k]
-  if (t !~ /^[ \t\n{]*((do|then|time|command|sudo)[ \t]+)*([^ \t]*\/)?g?find[ \t].*[ \t]-(exec|ok)(dir)?[ \t]/) return 0
-  found = seg
-  return 1
+# 代入と、option や秒数を取るラッパーの語を読み飛ばして find を探す
+BEGIN {
+  assign = "[A-Za-z_][A-Za-z0-9_]*=(" dq "[^" dq "]*" dq "|" sq "[^" sq "]*" sq "|[^ \t\n])*"
+  wrapper = "(env|nice|timeout|sudo|nohup|stdbuf|time|command|xargs|do|then|else|if|elif|while|until|!)([ \t\n]+-[^ \t\n]*([ \t\n]+[^- \t\n][^ \t\n]*)?)*([ \t\n]+[0-9]+[smhd]?)?"
+  head = "^[ \t\n{]*((" assign "|" wrapper ")[ \t\n]+)*([^ \t\n]*/)?g?find[ \t\n]"
 }
-# `$(...)` と `(...)` の中の区切りは、外側の segment の先頭を変えない
-function open_paren() { st = st "("; saved[length(st)] = seg; seg = i + 1 }
+# 行継続を除いた segment を読み足しながら判定する。find でない segment は覚える
+# (`\;` が多いと毎回の連結が遅い)。state: 0 未判定 / 1 find / 2 find の -exec / -1 find でない
+function in_find() {
+  if (seg != cseg) { cseg = upto = seg; text = ""; state = 0 }
+  if (state == -1 || state == 2) return state == 2
+  for (; upto < i; upto++) {
+    if (a[upto] == bs && a[upto + 1] == "\n") upto++
+    else text = text a[upto]
+  }
+  if (state == 0) state = (text ~ head) ? 1 : -1
+  if (state == 1 && text ~ /[ \t\n]-(exec|ok)(dir)?[ \t\n]/) state = 2
+  return state == 2
+}
+# `$(...)`、バッククォート、`(...)` の中の区切りは、外側の segment の先頭を変えない
+function open_group(c) { st = st c; saved[length(st)] = seg; seg = i + 1 }
+function close_group() { seg = saved[length(st)]; pop() }
 function newline() { return keep ? " " : ";" }
 function heredoc_decl(   j, c, d) {
   j = i + 2
@@ -621,13 +633,13 @@ END {
       if (c == dq) { pop(); flush() }
       else if (c == bs && a[i + 1] == "\n") i++
       else if (c == bs && index(dq bs "$`", a[i + 1])) add(a[++i])
-      else if (c == "$" && a[i + 1] == "(") { flush(); printf "$("; i++; open_paren(); start = 1 }
-      else if (c == "`") { flush(); printf "`"; st = st "`"; start = 1 }
+      else if (c == "$" && a[i + 1] == "(") { flush(); printf "$("; i++; open_group("("); start = 1 }
+      else if (c == "`") { flush(); printf "`"; open_group("`"); start = 1 }
       else add(c)
     } else if (c == bs) {
       if (a[i + 1] == "\n") i++
       else {
-        lone = !keep && a[i + 1] == ";" && index(" \t\n", a[i - 1]) && index(" \t\n", a[i + 2]) && in_find()
+        lone = !keep && a[i + 1] == ";" && index(" \t\n", a[i - 1]) && (index(" \t\n", a[i + 2]) || (a[i + 2] == bs && a[i + 3] == "\n")) && in_find()
         d = a[++i]
         if (index("|;&`", d)) d = lone ? ";" : (keep ? ":" : "_")
         else if (index(" \t", d)) d = "_"
@@ -643,10 +655,11 @@ END {
     else if (c == "<" && a[i + 1] == "<") { heredoc_decl(); start = 0 }
     else if (c == "\n") { printf "%s", newline(); start = 1; if (nd) heredoc_bodies(); seg = i + 1 }
     else {
-      if (c == "(") open_paren()
-      else if (c == ")" && q == "(") { seg = saved[length(st)]; pop() }
-      else if (c == "`") { if (q == "`") pop(); else st = st "`" }
-      else if (index(";|&", c)) seg = i + 1
+      if (c == "(") open_group("(")
+      else if (c == ")" && q == "(") close_group()
+      else if (c == "`") { if (q == "`") close_group(); else open_group("`") }
+      # `)` だけなら case のパターンの終わり。`2>&1` の `&` は区切りでない
+      else if (c == ")" || c == ";" || c == "|" || (c == "&" && a[i - 1] != ">" && a[i - 1] != "<" && a[i + 1] != ">")) seg = i + 1
       printf "%s", c
       start = index(" \t;|&()`", c) > 0
     }

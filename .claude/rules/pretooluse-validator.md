@@ -79,6 +79,9 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 - 引用の中の空白の直後の割ったパス (`-o "IdentityFile id_r""sa"`)
 - リダイレクトの `&` や置換の中の区切りで segment が切れる形 (`rm 2>&1 -r""f x`、`rm "$(ls; pwd)" -r""f`)
 - 引用の中で `.pub` / `.example` と秘密のパスがつながる形 (`cat "foo.pub;dir/key.p""em"`)
+- 空に展開される `$x` や `$(echo)` の直後に、割った `-i` が続く sed
+- `find -exec` の引数のバッククォートの中の、`\;` と割った `rm -rf`
+- 割った秘密のパスの直後に、空白なしのリダイレクトで `.pub` などのファイル名が続く形 (語全体が除かれる)
 - heredoc の本文の中の、`git -c` の値に区切りがあって割った `reset`
 - `$((1<<n))` を heredoc の宣言と読み、同じ名前の行があるとそこまでの引用を外さない
 - `git rm --cached` が 1 つあると、別の segment の `rm -r` の ask も消える

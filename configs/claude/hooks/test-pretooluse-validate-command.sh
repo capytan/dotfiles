@@ -866,6 +866,16 @@ check ask 'git -c a.b=";" branch -""D x'
 check deny 'rm ";" -r""f x'
 check deny 'rm \; -r""f x'
 check allow 'find "$(pwd)"/src -exec sed -n 1p {} ";" -exec grep -i x {} \;'
+# find の前の代入やラッパー、`2>&1`、case、バッククォート、行継続があっても終端を読む
+_find_tail='-exec sed -n 1p {} \; -exec grep -i x {} \;'
+for _pre in 'LC_ALL=C ' 'env ' 'nice ' 'timeout 5 ' 'sudo -u a ' '! ' 'if ' 'until ' 'case x in a) '; do
+  check allow "${_pre}find \"\$d\"/src $_find_tail"
+done
+check allow "find \"\$d\"/src 2>&1 $_find_tail"
+check allow "x=\`find \"\$d\"/src $_find_tail\`"
+check allow "find \"\`pwd\`\"/src $_find_tail"
+check allow "$(printf 'find "$d"/src \\\n-exec sed -n 1p {} \\;\\\n -exec grep -i x {} \\;')"
+check deny 'echo find -exec; rm ";" -r""f x'
 # 区切りを含む引用の後ろのファイル名の `-i...` は sed の in-place ではない
 check allow "sed 's/\\x1b\\[[0-9;]*m//g' \"\$TMPDIR/mason-install.log\" | grep -E 'failed|aborted'"
 check allow "sed -n 's|a|b|p' \"\$d\"/my-image.txt"
