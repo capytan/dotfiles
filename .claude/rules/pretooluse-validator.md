@@ -82,6 +82,9 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 - 空に展開される `$x` や `$(echo)` の直後に、割った `-i` が続く sed
 - `find -exec` の引数のバッククォートの中の、`\;` と割った `rm -rf`
 - 割った秘密のパスの直後に、空白なしのリダイレクトで `.pub` などのファイル名が続く形 (語全体が除かれる)
+- option の付いたラッパーの後ろのコマンドが、引数の `find` `-exec` `\;` のせいで `find` と読まれ、`\;` の後ろの割った語が検査されない形 (`sudo -n rm find -exec \; -r""f x`。`xargs -0`、`env -i`、`nice -5`、`time -p`、`command -p` に続く `rm`、`xargs -0` に続く `git`、`sudo -n` に続く `sed` も同じ)
+- `.pub` / `.example` が付く親ディレクトリの下の割った秘密のパス (`cat archive.pub/key.p""em`)
+- `.ssh` `.aws` `.kube` の直後に空白なしで区切りが続く割った語 (`ls .s""sh; pwd`)
 - heredoc の本文の中の、`git -c` の値に区切りがあって割った `reset`
 - `$((1<<n))` を heredoc の宣言と読み、同じ名前の行があるとそこまでの引用を外さない
 - `git rm --cached` が 1 つあると、別の segment の `rm -r` の ask も消える
