@@ -261,6 +261,15 @@ check ask 'ls ~/.aws'
 check allow 'cat .env.example'
 check allow 'git log --oneline -- .env'
 check ask 'echo "$(<.env)"'
+# 読まない指定は止めない。同じコマンドにある本物のパスと、除外の指定に続く置換は止める
+check allow "git diff HEAD -- . ':(exclude).env*' > x.patch"
+check allow "git grep -n foo -- . ':!.env*' ':(top,exclude,icase)**/.env*'; ls"
+check allow "grep -rn foo . --exclude='.env*' --exclude-dir=.aws"
+check ask "git diff HEAD -- .env ':(exclude).env.local'"
+check ask "grep foo --exclude=.env* .env"
+check ask "grep foo --exclude-from=.env ."
+check ask "git grep foo -- ':!x'\$(cat .env)"
+check deny "git grep foo -- ':!x' a.pem"
 # grep -i なので、直前の文字で別の語の一部と見分けないと拾ってしまう
 check allow "docker inspect -f '{{.Config.Env}}' web"
 check allow "jq '.detail.principal.AWS' event.json"

@@ -835,7 +835,17 @@ if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_PATH_RULES_CMD" | grep -qEi
 fi
 
 # 9. 機微ファイルへのアクセスを確認 (ask)
-if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_PATH_RULES_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
+# 除外の指定 (`:(exclude).env*` `:!.env*` `--exclude=.env*`) は、そのファイルを読まないので語ごと除く。
+# 語の全体が除外の指定のときだけにする。`$(...)` や区切りが続く語は残す
+_ASK_PATHS_CMD=$_PATH_RULES_CMD
+case "$_PATH_RULES_CMD" in
+  *':!'* | *':^'* | *':('* | *--exclude*)
+    _ASK_PATHS_CMD=$(printf '%s\n' "$_PATH_RULES_CMD" |
+      grep -vE "^['\"]?(:(!|\^|\(([a-z]+,)*exclude(,[a-z]+)*\))|--exclude(-dir)?=['\"]?)[A-Za-z0-9_./*?@-]*['\"]?[;)]*\$")
+    [ $? -le 1 ] || { echo "grep failed" >&2; exit 1; }
+    ;;
+esac
+if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
   ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube 配下 / secrets・credentials ディレクトリ / .netrc / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
