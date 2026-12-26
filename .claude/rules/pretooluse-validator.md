@@ -48,6 +48,7 @@ bash が double quote 内 / unquoted heredoc 本文で**実行**を起こせる�
 - `ext` / `key`: validator は cwd の内外を問わず拾う。settings.json の相対パターンは gitignore 意味論で cwd 以下にしか効かない。home 配下の鍵は `~/.ssh/...` で個別に塞いでいる
 - `home-dir` / `home-file`: validator は場所を問わず拾い、settings.json は `~/` 配下だけ。Bash の文字列からは `~` / `$HOME` / 絶対パスを区別できないので、validator は場所を問わないしかない
 - `file-only` (`*key*` 等): settings.json だけ。Bash では false positive が多すぎるので validator は拾わない
+- `source` (`!**/*.rb` 等): settings.json だけ。名前に key や token を含むソースコードを `file-only` から除く。`!` は前にあるルールだけを打ち消すので、`file-only` の後ろ、`.env` や `secrets/` の前に置く (並びもテストで固定)。設定やメモに使う拡張子 (`.json` `.yml` `.txt` `.md` など) と拡張子なしは除かない。除く側を列挙するのは、知らない拡張子を ask に残すため
 
 settings.json には意味の重複する行 (`.env*` と `**/.env*`、deny 側の `Edit()`) が残っており、表は現状をそのまま記述している。整理するときは kind の定義ごと変える。
 

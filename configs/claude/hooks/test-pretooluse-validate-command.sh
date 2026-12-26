@@ -46,6 +46,16 @@ check() {
   fi
 }
 
+# check_eq <label> <expected> <actual>
+check_eq() {
+  if [ "$3" = "$2" ]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    printf 'FAIL  expected=%s actual=%s  %s\n' "$2" "$3" "$1"
+  fi
+}
+
 # check_raw <expected> <label> <json> — tool_name 違いなど生 JSON を流す用
 check_raw() {
   local expected=$1 label=$2 json=$3 actual
@@ -289,6 +299,23 @@ ask|file-only|token|
 ask|file-only|key|
 ask|file-only|password|
 ask|file-only|secret|
+ask|source|rb|
+ask|source|go|
+ask|source|py|
+ask|source|ts|
+ask|source|tsx|
+ask|source|js|
+ask|source|jsx|
+ask|source|mjs|
+ask|source|rs|
+ask|source|java|
+ask|source|kt|
+ask|source|swift|
+ask|source|sh|
+ask|source|lua|
+ask|source|vue|
+ask|source|erb|
+ask|source|tf|
 TABLE
 )
 
@@ -310,6 +337,7 @@ file_globs() {
     home-dir) printf '%s\n' "~/$2/**" ;;
     home-file) printf '%s\n' "~/$2" ;;
     file-only) printf '%s\n' "**/*$2*" ;;
+    source) printf '%s\n' "!**/*.$2" ;;
     *) printf 'unknown kind: %s\n' "$1" >&2; return 1 ;;
   esac
 }
@@ -352,6 +380,14 @@ check_file_rules() {
 
 check_file_rules deny
 check_file_rules ask
+
+# `!` は前にあるルールだけを打ち消す。.env や secrets/ のルールより前に置かないと、secrets/x.rb まで外れる
+_names=$(awk -F'|' '$2 == "file-only" { print $3 }' <<<"$SENSITIVE_PATHS" | paste -sd'|' -)
+for _tool in Read Edit; do
+  check_eq "$_tool の並び: 名前の条件、\`!\`、ほかの相対パターンの順" 'name not other' \
+    "$(jq -r --arg t "$_tool(" --arg n "^\\*\\*/\\*($_names)\\*$" '.permissions.ask[] | select(startswith($t)) | .[5:-1] | select(startswith("~/") | not)
+      | if startswith("!") then "not" elif test($n) then "name" else "other" end' "$SETTINGS" | uniq | paste -sd' ' -)"
+done
 
 # reason <command> -> validator の permissionDecisionReason (判定なしなら空)
 reason() {
@@ -416,6 +452,7 @@ while IFS='|' read -r tier kind name tokens; do
       # validator は拾わない (Bash では false positive 過多)
       check allow "cat notes/api_$name.txt"
       ;;
+    source) ;;
     *)
       fail=$((fail + 1))
       printf 'FAIL  unknown kind: %s\n' "$kind"
@@ -882,16 +919,6 @@ check_raw allow 'tool_name=Read' '{"tool_name": "Read", "tool_input": {"file_pat
 check_raw allow 'empty command' '{"tool_name": "Bash", "tool_input": {"command": ""}}'
 
 # --- fail-closed: jq が無い・parse できないなら非 0 で抜け、settings.json の onFailure: "block" で止まる ---
-# check_eq <label> <expected> <actual>
-check_eq() {
-  if [ "$3" = "$2" ]; then
-    pass=$((pass + 1))
-  else
-    fail=$((fail + 1))
-    printf 'FAIL  expected=%s actual=%s  %s\n' "$2" "$3" "$1"
-  fi
-}
-
 # PATH=/nonexistent では HOOK_BASH を探せないので、先に絶対パスにしておく
 hook_bash_path=$(command -v "$HOOK_BASH")
 PATH=/nonexistent "$hook_bash_path" "$HOOK" <<<'{"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}' 2>/dev/null
