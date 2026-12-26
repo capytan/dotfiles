@@ -20,8 +20,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 
 | 項目 | 事実 | 手順への影響 |
 |---|---|---|
-| 権限 | settings の `ask` に `Bash(brew *)` と、mise のツールを入れる・切り替えるサブコマンド（`install`、`use`、`x`、`exec`、`upgrade`、`self-update`、`plugins`、`settings`）と消すサブコマンド（`uninstall`、`prune`、`implode`、`unuse`）がある | brew は読み取りの `brew outdated` でも毎回確認が出る。`mise outdated` は出ない。確認の出るコマンドは 1 回にまとめて回数を減らす |
-| sandbox | sandbox はネットワークと `~/.config/gh` を止めるので、収集と確認のコマンドは sandbox の外で動かす必要がある。外で動かすたびに承認が出る。そこで settings の excludedCommands と allow に `bash ~/.claude/skills/update-local-tools/scripts/collect.sh` と `check.sh`（引数つきも）を入れ、承認なしで外で動くようにしてある。`brew-collect.sh` も外で動くが、`brew update` が Homebrew の状態を変えるので ask にしてある。sandbox の中と外で `$TMPDIR` が違う（中は `/tmp/claude-*`、外は `/var/folders/...`） | 手順 1・2 は script 3 本を、書いたとおりの文字列で 1 本ずつ単独で呼ぶ。`"${SKILL_DIR}"` などの変数、`cd`、`;`・`&&`・`|`、前に付けた変数の代入があると allow に当たらず承認が出る。excludedCommands にも当たらず sandbox の中で走ると、script は「gh の認証が読めないので止める」と出して止まるので、付けたものを外して呼び直す。script は settings の deny で Edit・Write できないようにしてある（承認なしで外で走るため）。直すときは dotfiles の worktree で直して PR にする。script の出力（`$OUT` = 外の `$TMPDIR/local-tools/`）は script が表示するパスを Read で読む |
+| sandbox | sandbox はネットワークと `~/.config/gh` を止めるので、収集と確認のコマンドは sandbox の外で動かす必要がある。外で動かすたびに承認が出る。そこで settings の excludedCommands と allow に `bash ~/.claude/skills/update-local-tools/scripts/collect.sh` と `check.sh`（引数つきも）を入れ、承認なしで外で動くようにしてある。`brew-collect.sh` も外で動くが、`brew update` が Homebrew の状態を変えるので allow に入れず、auto mode の判定に回す。sandbox の中と外で `$TMPDIR` が違う（中は `/tmp/claude-*`、外は `/var/folders/...`） | 手順 1・2 は script 3 本を、書いたとおりの文字列で 1 本ずつ単独で呼ぶ。`"${SKILL_DIR}"` などの変数、`cd`、`;`・`&&`・`|`、前に付けた変数の代入があると allow に当たらず承認が出る。excludedCommands にも当たらず sandbox の中で走ると、script は「gh の認証が読めないので止める」と出して止まるので、付けたものを外して呼び直す。script は settings の deny で Edit・Write できないようにしてある（承認なしで外で走るため）。直すときは dotfiles の worktree で直して PR にする。script の出力（`$OUT` = 外の `$TMPDIR/local-tools/`）は script が表示するパスを Read で読む |
 | uv | `uv` は safe-chain のシェル関数（`wrapSafeChainCommand`）で包まれている。本体は `~/.local/bin/uv` | 更新系（`uv tool install` など）は `uv` で呼び、safe-chain を通す。`command -v safe-chain` が空なら更新系を止めて報告する。読み取りは `command uv` でよい |
 | mise のインストール経路 | 今は `~/.local/bin/mise`（standalone）。brew 経由だと `mise self-update` は使えない | 手順 1 で経路を判定して分岐する |
 | mise の検証設定 | aqua の cosign/slsa/github_attestations/minisign、github の attestations/slsa、`node.verify` が有効 | mise ツールの署名は mise がインストール時に検証する。表には「mise が検証」と書く |
@@ -68,7 +67,7 @@ git -C ~/dotfiles status --short
 
 ### 手順 1: 候補の収集（読み取りのみ）
 
-brew を対象に入れるときは、先に brew の収集を 1 回だけ流す（ask の承認が 1 回出る）。続けて全種類の収集を流す。
+brew を対象に入れるときは、先に brew の収集を 1 回だけ流す。続けて全種類の収集を流す。
 
 `collect.sh` と `check.sh` は、Bash ツールの既定の timeout（120 秒）を超える（2026-12-21 は `collect.sh` が 120 秒超、全候補の `check.sh` が 2 分 15 秒）。超えると background に回り、終わるまで出力を読めない。どちらも Bash ツールの `timeout` を 600000 にして呼ぶ。
 

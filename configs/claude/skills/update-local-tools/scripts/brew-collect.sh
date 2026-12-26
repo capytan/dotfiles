@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# brew update が Homebrew の状態を変えるので、settings でこの script だけ ask にしてある。
+# brew update が Homebrew の状態を変えるので、settings の allow にこの script だけ入れていない。
 # 公開時刻（tap の commit 日）は gh を使うので collect.sh で取る。
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"

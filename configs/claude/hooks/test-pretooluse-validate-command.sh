@@ -171,30 +171,22 @@ check deny 'git clean --force'
 check allow 'git clean -n'
 
 # --- rule 4: 破壊的な削除 ---
-check ask 'git branch -D foo'
-check ask 'git branch --delete --force foo'
-check ask 'git branch -d -f foo'
-check ask 'git branch -f -d foo'
+check allow 'git branch -D foo'
 check ask 'git update-ref -d refs/heads/foo'
 check ask 'git update-ref --delete refs/heads/foo'
 check ask 'git worktree remove --force ../wt'
 check ask 'git worktree remove -f ../wt'
-check allow 'git branch -d foo'
-check allow 'git branch -vv'
-# branch 名に含まれる -D を flag と誤認しない
-check allow 'git checkout feature-D-42'
-check allow 'git branch -m feature-D-42 feature-D-43'
 check allow 'git update-ref refs/heads/foo HEAD'
 check allow 'git worktree remove ../wt'
 check allow 'git worktree list'
 
 # ask の規則が前にあっても、後ろの deny の規則が勝つ
-check deny 'git branch -D foo && rm -rf x'
+check deny 'git worktree remove -f x && rm -rf x'
 check deny 'git update-ref -d refs/heads/foo && rm -fr x'
 check deny 'git worktree remove --force x && sed -i s/a/b/ f'
-check deny 'git branch -D foo && gawk -i inplace 1 f'
+check deny 'git update-ref -d refs/heads/foo && gawk -i inplace 1 f'
 check deny 'rm -r x && cat ~/.ssh/id_rsa'
-check ask 'git branch -D foo && rm -r x'
+check ask 'git update-ref -d refs/heads/foo && rm -r x'
 
 # --- git diff は作業ツリーの外のパスも読む (--no-index が無くても、引用符で書いても) ---
 check ask 'git diff /dev/null ~/.aws/credentials'
@@ -514,7 +506,6 @@ check_cwd ask "$on_feat" 'git push'
 git -C "$on_main" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
 git -C "$on_main" tag main
 check_cwd ask "$on_main" 'git push'
-git -C "$on_main" checkout -q --detach
 check_cwd allow "$on_main" 'git push'
 git -C "$on_main" config push.default matching
 check_cwd ask "$on_main" 'git push'
@@ -821,7 +812,7 @@ check deny "git reset --ha''rd"
 check deny 'git reset --har\d'
 check deny 'r""m -rf /tmp/x'
 check deny 'git cl""ean -fd'
-check ask 'git branch -""D x'
+check ask 'git update-ref -""d x'
 check ask 'r""m -r /tmp/x'
 check ask 'r\imraf dist'
 check deny 'sed -""i s/a/b/ f'
@@ -865,7 +856,7 @@ check allow "$(printf 'sed -n 1,20p a.md\nrg -n "foo|bar" -i --glob="*.md"')"
 check allow "$(printf 'git fetch\nmake clean\ncut -d"|" -f2 out.txt')"
 # find の終端でない `;` では segment を切らない
 check deny 'git -c a.b=";" reset --ha""rd'
-check ask 'git -c a.b=";" branch -""D x'
+check ask 'git -c a.b=";" update-ref -""d x'
 check deny 'rm ";" -r""f x'
 check deny 'rm \; -r""f x'
 check allow 'find "$(pwd)"/src -exec sed -n 1p {} ";" -exec grep -i x {} \;'
@@ -927,6 +918,69 @@ check_eq '案内が付かない: herestring' 0 \
   "$(reason_of 'cat ~/.ssh/id_rsa <<< "x"' | grep -c '検査されます')"
 check_eq '案内が付かない: ${HOME} の本物の rm' 0 \
   "$(reason_of 'rm -rf "${HOME}/tmp/x"' | grep -c '検査されます')"
+
+# --- settings.json の permissions.ask: Bash() のルール ---
+# Claude Code と同じく、`*` が末尾の ` *` だけのルールは引数の無い形にも一致する
+_ASK_BASH=$(jq -r '.permissions.ask[] | select(startswith("Bash(")) | .[5:-1]' "$SETTINGS")
+# check_ask_rule <ask|none> <command>
+check_ask_rule() {
+  local p actual=none
+  while IFS= read -r p; do
+    # shellcheck disable=SC2053
+    if [[ "$2" == $p ]] || [[ "$p" == *' *' && "${p%' *'}" != *'*'* && "$2" == "${p%' *'}" ]]; then
+      actual=ask
+      break
+    fi
+  done <<<"$_ASK_BASH"
+  check_eq "ask のルール: $2" "$1" "$actual"
+}
+while IFS= read -r _c; do
+  check_ask_rule ask "$_c"
+done <<'EOF'
+sudo ls
+su - root
+chmod u+s bin/x
+git push origin main
+git -C ../x push origin HEAD:main
+git push origin --delete foo
+git push origin :foo
+git checkout -- a.txt
+git restore a.txt
+git stash drop
+git stash clear
+gh workflow run deploy.yml
+npm publish
+cargo publish
+gem push x.gem
+terraform apply
+terraform destroy
+kubectl apply -f x.yml
+helm install a b
+docker push x
+docker system prune
+curl -X POST https://example.com
+curl -s https://example.com -d a=b
+ssh host ls
+psql -c 'select 1'
+sqlite3 x.db 'select 1'
+EOF
+while IFS= read -r _c; do
+  check_ask_rule none "$_c"
+done <<'EOF'
+tar -x -C out
+unzip a.zip
+kill 123
+git merge --ff-only origin/main
+git rebase --exec 'make test' main
+git branch -D foo
+brew upgrade --dry-run
+mise exec -- node -v
+terraform -chdir=envs/prod plan
+terraform -chdir=envs/prod validate
+kubectl -n prod get pods
+git -C ../x stash list
+git push -u origin feature
+EOF
 
 SHIM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/shim.XXXXXX")
 mkdir -p "$SHIM_DIR/mise/shims" "$SHIM_DIR/untrusted"
@@ -991,7 +1045,7 @@ failjq_run() {
   echo "rc=$rc out=${out:+some}"
 }
 check_eq 'jq -n が失敗: deny のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git reset --hard')"
-check_eq 'jq -n が失敗: ask のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git branch -D x')"
+check_eq 'jq -n が失敗: ask のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git update-ref -d refs/heads/x')"
 check_eq 'jq -n が失敗: 通常のコマンドは allow' 'rc=0 out=' "$(failjq_run 'git status')"
 rm -rf "$SHIM_DIR"
 # --- 壊れた入力: exit 1 で止まり、入力と jq のエラーが TMPDIR に残る ---
