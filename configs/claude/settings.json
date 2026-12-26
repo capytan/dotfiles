@@ -352,7 +352,7 @@
       "Running docker push needs an explicit request that names the image",
       "Changing a cluster with kubectl or helm (delete, apply, install, upgrade, uninstall) needs an explicit request that names the target, including when it runs through mise exec or another wrapper",
       "Connecting to a remote or shared database with psql, mysql, or redis-cli needs an explicit request that names the target, including when it runs through mise exec or another wrapper",
-      "Printing, searching, or copying the contents of credential files needs an explicit request that names the file (a CLI such as aws or gcloud using its own credentials is fine), including through a parent directory, a glob, or a recursive search: ~/.ssh, ~/.aws, ~/.kube, ~/.config/gh, ~/.config/gcloud, ~/.azure, ~/.okta, ~/.gnupg, ~/.claude/.credentials.json"
+      "Printing, searching, or copying the contents of credential files needs an explicit request that names the file (a CLI such as aws or gcloud using its own credentials is fine), including through a parent directory, a glob, or a recursive search: ~/.ssh, ~/.aws, ~/.kube, ~/.config/gh, ~/.config/gcloud, ~/.azure, ~/.okta, ~/.gnupg, ~/.claude/.credentials.json, ~/.claude/.device-keys.json, ~/.vault-token, ~/.terraformrc, ~/.terraform.d/credentials.tfrc.json, ~/.git-credentials, ~/.netrc, ~/.docker/config.json"
     ],
     "hard_deny": [
       "$defaults",

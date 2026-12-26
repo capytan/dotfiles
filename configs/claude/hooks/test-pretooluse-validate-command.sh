@@ -270,6 +270,26 @@ check ask "grep foo --exclude=.env* .env"
 check ask "grep foo --exclude-from=.env ."
 check ask "git grep foo -- ':!x'\$(cat .env)"
 check deny "git grep foo -- ':!x' a.pem"
+# 除外の指定に見える実在のパス
+check ask "cat ':!/../.env'"
+check ask 'cat -- --exclude=x/../.env'
+check ask "git grep foo -- ':!x/../.env'"
+check ask "cat ':!/.env'"
+check ask "git status; cat ':!/.env'"
+check ask "cat \"a;git diff \" ':!/.env'"
+check ask "git diff --no-index ':!/.env' b"
+check ask "git commit -F ':!/.env'"
+check allow "git -C ../x --no-pager diff -- ':!.env*' | head"
+check allow "git grep -nE 'a|b' -- . ':!.env*' ':(exclude)**/.env*' | head"
+check allow "git grep -n \"a;b\" -- ':(exclude).env*'; ruby -e 'p 1'"
+# `/` の重なりと `/./` は同じパス
+check ask 'cat ~/.config//gh/hosts.yml'
+check ask 'cat ~/.config/./gh/hosts.yml'
+# キー名や検索語は機微ディレクトリではない
+check allow "jq '.aws' a.json"
+check allow "yq '.kube' a.yml"
+check allow "rg '\\.aws' src"
+check ask 'ls .aws; pwd'
 # grep -i なので、直前の文字で別の語の一部と見分けないと拾ってしまう
 check allow "docker inspect -f '{{.Config.Env}}' web"
 check allow "jq '.detail.principal.AWS' event.json"
@@ -1185,6 +1205,12 @@ failjq_run() {
   rc=$?
   echo "rc=$rc out=${out:+some}"
 }
+_FLAGJQ_DIR=$(mktemp -d "${TMPDIR:-/tmp}/flagjq.XXXXXX")
+cp "$HOOK" "$(dirname "$HOOK")/lib-hook-common.sh" "$_FLAGJQ_DIR/"
+sed -i.bak 's/^  "\$JQ_BIN" "\$@"$/  case "$*" in *dangerously*) return 3 ;; esac; "$JQ_BIN" "$@"/' "$_FLAGJQ_DIR/lib-hook-common.sh"
+"$HOOK_BASH" "$_FLAGJQ_DIR/$(basename "$HOOK")" >/dev/null 2>&1 \
+  <<<'{"tool_name":"Bash","tool_input":{"command":"git status --short","dangerouslyDisableSandbox":true}}'
+check_eq 'フラグを読む jq が失敗: exit 1' 1 $?
 check_eq 'jq -n が失敗: deny のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git reset --hard')"
 check_eq 'jq -n が失敗: ask のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git update-ref -d refs/heads/x')"
 check_eq 'jq -n が失敗: 通常のコマンドは allow' 'rc=0 out=' "$(failjq_run 'git status')"
@@ -1313,6 +1339,30 @@ check_unsandboxed deny 'harness notify manager --text "done"'
 check_unsandboxed deny 'herdr pane list'
 check_unsandboxed deny 'git push -u origin feature'
 check_unsandboxed deny 'git pull --rebase'
+check_unsandboxed deny 'terraform plan'
+check_unsandboxed deny 'npm test'
+# reason_unsandboxed <command> -> フラグ付きで渡したときの理由
+reason_unsandboxed() {
+  "$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c, dangerouslyDisableSandbox: true}}')" |
+    jq -r '.hookSpecificOutput.permissionDecisionReason // ""'
+}
+# 案内のとおりにやり直すと通る: 除外したコマンドはフラグと前置きの両方を外し、ほかは前置きを足す
+while IFS= read -r _c; do
+  for _p in '' 'sh -c : unsandboxed; '; do
+    check_contains "フラグ付きの理由: $_p$_c" "$(reason_unsandboxed "$_p$_c")" 'の両方を外し'
+  done
+  check allow "$_c"
+done <<'EOF'
+gh pr view 1
+gh pr comment 1 --body "fixed (see a; b)"
+gh pr comment 1 --body 'costs $5 | `x`'
+gh pr comment 1 --body "it's \"a; b\""
+harness notify manager --text "a; b && c | d"
+docker ps -a
+EOF
+check_unsandboxed deny "$(printf 'harness notify manager --text "a\nb; c"')"
+check_contains '前置きを足す案内' "$(reason_unsandboxed 'git fetch origin')" '「sh -c : unsandboxed; 」を足して'
+check_unsandboxed allow 'sh -c : unsandboxed; git fetch origin'
 check_prefixed allow 'python3 -m unittest'
 check_prefixed allow 'git branch -u origin/feature'
 check_prefixed allow 'git push origin feature > out.txt'
@@ -1325,8 +1375,8 @@ check_prefixed allow 'gh pr diff 1 2>&1'
 check_prefixed allow 'herdr pane list > x'
 check_prefixed allow 'harness notify manager --text x < in.txt'
 check_prefixed allow 'gh pr create --body "$(cat b.md)"'
-for _c in push pull; do
-  check_eq "rule 14: git $_c は excludedCommands にある" 1 "$(jq --arg c "git $_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
+for _c in harness gh herdr docker terraform npm npx pnpm yarn 'git push' 'git pull'; do
+  check_eq "rule 14: $_c は excludedCommands にある" 1 "$(jq --arg c "$_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
 done
 
 
@@ -1359,6 +1409,23 @@ check_prefixed deny 'gh pr view 1 && echo done'
 check_prefixed deny 'gh pr view 1'
 check_prefixed ask 'cat ~/.aws/credentials'
 check_unsandboxed ask 'cat ~/.aws/credentials'
+# 前置きに一致する allow が保存されていたら、前置きがあっても通さない
+_PRE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/prefix.XXXXXX")
+mkdir -p "$_PRE_DIR/home/.claude" "$_PRE_DIR/proj/.claude"
+prefix_decision() {
+  local json out
+  json=$(jq -nc --arg d "$_PRE_DIR/proj" '{tool_name: "Bash", cwd: $d, tool_input: {command: "sh -c : unsandboxed; git status", dangerouslyDisableSandbox: true}}')
+  # HOME を変えるのは hook だけにする。mise の jq は HOME が変わると動かない
+  out=$(HOME=$_PRE_DIR/home CLAUDE_PROJECT_DIR='' "$HOOK_BASH" "$HOOK" <<<"$json") || { echo error; return; }
+  if [ -z "$out" ]; then echo allow; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$out"; fi
+}
+check_eq 'rule 15: 前置きの allow が無い settings' allow "$(prefix_decision)"
+for _f in home/.claude/settings.json proj/.claude/settings.json proj/.claude/settings.local.json; do
+  printf '{"permissions":{"allow":["Bash(sh -c : unsandboxed)"]}}' >"$_PRE_DIR/$_f"
+  check_eq "rule 15: 前置きの allow がある $_f" deny "$(prefix_decision)"
+  printf '{"permissions":{"allow":["Bash(sh scripts/x.sh)"]}}' >"$_PRE_DIR/$_f"
+done
+check_eq 'rule 15: ほかの sh の allow では止めない' allow "$(prefix_decision)"
 check_eq 'rule 15: 前置きに一致する allow が無い' '' \
   "$(jq -r '.permissions.allow[] | select(test("^Bash(\\((sh|\\*)|$)"))' "$SETTINGS")"
 

@@ -48,10 +48,13 @@ fi
 _UNSANDBOXED=0
 _UNSANDBOXED_PREFIX='sh -c : unsandboxed;'
 _PREFIXED=0
-if [[ "$INPUT" == *'"dangerouslyDisableSandbox"'* ]] &&
-  [ "$(printf '%s' "$INPUT" | jq -r '.tool_input.dangerouslyDisableSandbox // false' 2>/dev/null)" = "true" ]; then
-  _UNSANDBOXED=1
-  case "$COMMAND" in "$_UNSANDBOXED_PREFIX"*) _PREFIXED=1; COMMAND=${COMMAND#"$_UNSANDBOXED_PREFIX"} ;; esac
+if [[ "$INPUT" == *'"dangerouslyDisableSandbox"'* ]]; then
+  _flag=$(printf '%s' "$INPUT" | jq -r '.tool_input.dangerouslyDisableSandbox // false') ||
+    { echo "invalid hook input: cannot read dangerouslyDisableSandbox" >&2; exit 1; }
+  if [ "$_flag" = true ]; then
+    _UNSANDBOXED=1
+    case "$COMMAND" in "$_UNSANDBOXED_PREFIX"*) _PREFIXED=1; COMMAND=${COMMAND#"$_UNSANDBOXED_PREFIX"} ;; esac
+  fi
 fi
 _ORIG_COMMAND=$COMMAND
 _NOTE_HD=0
@@ -764,7 +767,8 @@ fi
 # - 鍵名 `id_(rsa|ed25519|dsa|ecdsa)` を word boundary で拾う。他のツール由来
 #   (`id_xmss` 等) の追加は同じ alternation に足す
 # - `.env(rc)?\b` で dotenv と direnv (.envrc) の両方を拾う
-# - `\.(ssh|aws|kube)([^[:alnum:]_.-]|$)` で末尾なし (ls ~/.ssh) も含めて拾う
+# - `.(ssh|aws|kube)` は末尾なし (ls ~/.ssh) も含めて拾う。直後の引用符まで拾うのは `/` の後ろだけにする。
+#   `jq '.aws'` や `rg '\.aws'` は秘密を読まない
 # - `.env` と `.(ssh|aws|kube)` は名前の先頭に来たときだけ拾う。直前が英数字・`_`・`*` なら
 #   別の名前の一部 (`web.env`, `public.ecr.aws/`, `.Config.Env`) か glob (`*.env`)。
 #   除外を列挙で持つのは、引用符・`=`・`<`・`(` などの後ろに来る実パスを取りこぼさないため。
@@ -846,16 +850,38 @@ fi
 
 # 9. 機微ファイルへのアクセスを確認 (ask)
 # 除外の指定 (`:(exclude).env*` `:!.env*` `--exclude=.env*`) は、そのファイルを読まないので語ごと除く。
-# 語の全体が除外の指定のときだけにする。`$(...)` や区切りが続く語は残す
+# - 語の全体が除外の指定のときだけにする。`$(...)` や区切りが続く語は残す
+# - `..` を含む語は残す。`:!` という名前のディレクトリがあると `:!/../.env` は実在のパスになる
+# - `:!` は、pathspec を取る git の subcommand の segment にあるときだけ除く。ほかのコマンドではファイル名になる
+_GIT_PATHSPEC_RE='^[[:space:]]*git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+(add|diff|grep|log|ls-files|show|status)[[:space:]]'
+_pathspecs_are_git() {
+  local seg
+  # 引用の中の区切り (検索語の `a|b`) で segment を切らない
+  _WORDS_SRC=$_COMMAND_LINES
+  _bash_words 0
+  _tr "$_OUT" ';|&`' '\n\n\n\n'
+  while IFS= read -r seg; do
+    case "$seg" in *':!'* | *':^'* | *':('*) ;; *) continue ;; esac
+    [[ "$seg" =~ $_GIT_PATHSPEC_RE ]] && [[ "$seg" != *--no-index* ]] || return 1
+  done <<<"$_OUT"
+}
 _ASK_PATHS_CMD=$_PATH_RULES_CMD
+_exclude_re=""
+case "$_PATH_RULES_CMD" in *--exclude*) _exclude_re="--exclude(-dir)?=['\"]?" ;; esac
 case "$_PATH_RULES_CMD" in
-  *':!'* | *':^'* | *':('* | *--exclude*)
-    _ASK_PATHS_CMD=$(printf '%s\n' "$_PATH_RULES_CMD" |
-      grep -vE "^['\"]?(:(!|\^|\(([a-z]+,)*exclude(,[a-z]+)*\))|--exclude(-dir)?=['\"]?)[A-Za-z0-9_./*?@-]*['\"]?[;)]*\$")
-    [ $? -le 1 ] || { echo "grep failed" >&2; exit 1; }
+  *':!'* | *':^'* | *':('*)
+    _pathspecs_are_git && _exclude_re="${_exclude_re:+$_exclude_re|}:(!|\\^|\\(([a-z]+,)*exclude(,[a-z]+)*\\))"
     ;;
 esac
-if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube|azure|okta|gnupg|config/gh|config/gcloud)([^[:alnum:]_.-]|$))|\b(secrets|credentials)/|\.netrc\b|\.git-credentials\b|\.vault-token\b|\.terraformrc\b|\.terraform\.d/credentials\.tfrc\.json\b|\.claude/\.(credentials|device-keys)\.json\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
+if [ -n "$_exclude_re" ]; then
+  _ASK_PATHS_CMD=$(printf '%s\n' "$_ASK_PATHS_CMD" |
+    sed -E -e '/\.\./b' -e "\\#^['\"]?($_exclude_re)[A-Za-z0-9_./*?@-]*['\"]?[;)]*\$#d") || { echo "sed failed" >&2; exit 1; }
+fi
+# `~/.config//gh` と `~/.config/./gh` は `~/.config/gh` と同じパス
+case "$_ASK_PATHS_CMD" in
+  *//* | */./*) _ASK_PATHS_CMD=$(printf '%s\n' "$_ASK_PATHS_CMD" | sed -E 's#/(\.?/)+#/#g') || { echo "sed failed" >&2; exit 1; } ;;
+esac
+if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube|azure|okta|gnupg|config/gh|config/gcloud)([/[:space:];]|$))|/\.(ssh|aws|kube|azure|okta|gnupg|config/gh|config/gcloud)([^[:alnum:]_.-]|$)|\b(secrets|credentials)/|\.netrc\b|\.git-credentials\b|\.vault-token\b|\.terraformrc\b|\.terraform\.d/credentials\.tfrc\.json\b|\.claude/\.(credentials|device-keys)\.json\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
   ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube / ~/.azure / ~/.okta / ~/.gnupg / ~/.config/gh / ~/.config/gcloud 配下 / secrets・credentials ディレクトリ / .netrc / .git-credentials / .vault-token / .terraformrc / .terraform.d/credentials.tfrc.json / .claude/.credentials.json / .claude/.device-keys.json / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
@@ -1216,15 +1242,17 @@ fi
 
 # 14. excludedCommands のコマンドを単独で実行するのに dangerouslyDisableSandbox を付けた Bash を deny
 # - 除外したコマンドは付けなくても sandbox の外で動く
-# - リダイレクトや引用符の中の $(...) があると除外の前方一致に外れ、sandbox の中で動いて失敗するので、
+# - リダイレクトや二重引用符の中の $(...) があると除外の前方一致に外れ、sandbox の中で動いて失敗するので、
 #   その形はフラグが要る。引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す
+# - 引用の中の区切りはつなぎではない (`--body "a; b"`)。展開を含まない引用を Q に置き換えてから見る。
+#   引用符が残る形は範囲を読み切れていないので、止めずに rule 15 に任せる
+_UNFLAGGED_CMDS='harness|gh|herdr|docker|terraform|npm|npx|pnpm|yarn|git[[:space:]]+push|git[[:space:]]+pull'
+_UNFLAGGED_RE="^[[:space:]]*($_UNFLAGGED_CMDS)[[:space:]]+[^][:space:];&|<>\$\`()'\"]*[^;&|<>\$\`()'\"]*\$"
 if [ "$_UNSANDBOXED" = 1 ]; then
-  _sb_cmd=""
-  if [[ "$_ORIG_COMMAND" =~ ^[[:space:]]*(harness|gh|herdr|git[[:space:]]+push|git[[:space:]]+pull)[[:space:]]+[^\;\&\|\<\>\$\`\(\)[:space:]][^\;\&\|\<\>\$\`\(\)]*$ ]] && [[ "$_ORIG_COMMAND" != *$'\n'* ]]; then
-    _sb_cmd=${BASH_REMATCH[1]}
-  fi
-  if [ -n "$_sb_cmd" ]; then
-    deny "$_sb_cmd は sandbox の excludedCommands にあり、dangerouslyDisableSandbox を付けなくても sandbox の外で動きます。dangerouslyDisableSandbox を外して同じコマンドを実行し直してください。"
+  _tr "$_ORIG_COMMAND" '\n' '\001'
+  _dequoted=$(printf '%s' "$_OUT" | LC_ALL=C sed -E "s/'[^']*'|\"([^\"\\\\\`\$]|\\\\[^\`\$])*\"/Q/g") || { echo "sed failed" >&2; exit 1; }
+  if [[ "$_dequoted" != *$'\001'* ]] && [[ "$_dequoted" =~ $_UNFLAGGED_RE ]]; then
+    deny "${BASH_REMATCH[1]} は sandbox の excludedCommands にあり、dangerouslyDisableSandbox を付けなくても sandbox の外で動きます。dangerouslyDisableSandbox と、先頭の「$_UNSANDBOXED_PREFIX」(付けていれば) の両方を外し、${BASH_REMATCH[1]} のコマンドだけを単独で実行してください。"
   fi
 fi
 
@@ -1238,6 +1266,33 @@ fi
 # - allow に一致するコマンドは、フラグを付けても確認も auto mode の判定もなしに sandbox の外で動く。
 #   allow は project や --settings にもあり、hook からは全部を読めない。hook の出力にも、判定に回す指定が無い
 # - つないだコマンドは全部が allow に一致しないと通らないので、どの allow にも無い 1 文を先頭に置かせれば判定に回る
+# - 前置きに一致する allow が保存されていると判定に回らない。ダイアログの「今後は確認しない」で保存されうる
+_prefix_allowed_in() {
+  local cwd dir common f
+  cwd=$(printf '%s' "$INPUT" | jq -r '.cwd // empty') || return 2
+  set -- "$HOME/.claude/settings.json"
+  for dir in "${CLAUDE_PROJECT_DIR:-}" "${cwd:-$PWD}"; do
+    [ -n "$dir" ] || continue
+    set -- "$@" "$dir/.claude/settings.json" "$dir/.claude/settings.local.json"
+    # worktree のセッションは、元の checkout の settings.local.json も読み書きする
+    common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+    set -- "$@" "${common%/*}/.claude/settings.json" "${common%/*}/.claude/settings.local.json"
+  done
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    grep -qE '"Bash\(sh -c( :|:\*| \*)' "$f"
+    case $? in 0) printf '%s' "$f"; return 0 ;; 1) ;; *) return 2 ;; esac
+  done
+  return 1
+}
+if [ "$_PREFIXED" = 1 ]; then
+  _allowed_in=$(_prefix_allowed_in)
+  case $? in
+    0) deny "$_allowed_in の permissions.allow に、「sh -c : unsandboxed」に一致するルールがあります。残っていると、dangerouslyDisableSandbox を付けたコマンドが auto mode の判定なしで sandbox の外で動きます。ユーザーに、このルールを消すよう伝えてください。" ;;
+    1) ;;
+    *) echo "cannot check settings for the prefix rule" >&2; exit 1 ;;
+  esac
+fi
 if [ "$_UNSANDBOXED" = 1 ] && [ "$_PREFIXED" = 0 ]; then
   deny "dangerouslyDisableSandbox を付けたコマンドは、そのままだと settings の allow に一致したときに判定なしで sandbox の外で動きます。sandbox の中で動くなら、フラグを外してください。外で動かす必要があるなら、フラグを付けたまま、先頭に「$_UNSANDBOXED_PREFIX 」を足して同じコマンドを実行し直してください (auto mode の判定に回ります)。"
 fi
