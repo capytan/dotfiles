@@ -506,6 +506,7 @@ check_cwd ask "$on_feat" 'git push'
 git -C "$on_main" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
 git -C "$on_main" tag main
 check_cwd ask "$on_main" 'git push'
+git -C "$on_main" checkout -q --detach
 check_cwd allow "$on_main" 'git push'
 git -C "$on_main" config push.default matching
 check_cwd ask "$on_main" 'git push'
@@ -945,19 +946,36 @@ git -C ../x push origin HEAD:main
 git push origin --delete foo
 git push origin :foo
 git checkout -- a.txt
+git -C ../x checkout -- a.txt
 git restore a.txt
+git -c core.pager=cat restore a.txt
 git stash drop
+git -C ../x stash drop
 git stash clear
+git -C ../x stash clear
 gh workflow run deploy.yml
+gh workflow -R o/r run deploy.yml
+gh workflow -R o/r disable deploy.yml
 npm publish
+npm --registry=https://example.com publish
 cargo publish
+cargo +nightly publish
 gem push x.gem
 terraform apply
+terraform -chdir=envs/prod apply
+terraform -chdir=envs/prod apply -auto-approve
 terraform destroy
+terraform -chdir=envs/prod destroy
+terraform -chdir=envs/prod import aws_s3_bucket.a b
 kubectl apply -f x.yml
+kubectl -n prod apply -f x.yml
+kubectl --context prod delete pod x
 helm install a b
+helm -n prod upgrade a b
 docker push x
+docker --context prod push x
 docker system prune
+docker --context prod system prune -a
 curl -X POST https://example.com
 curl -s https://example.com -d a=b
 ssh host ls
