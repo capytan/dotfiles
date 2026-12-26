@@ -56,7 +56,8 @@
 - Don't use `git -C <path>` when cwd already matches — use plain `git <subcommand>` so existing permission rules match and Ask prompts don't fire. `-C` only when the target path genuinely differs from cwd (submodule, sibling repo, etc.)
 - sandbox's excludedCommands match by prefix, so run `harness`, `herdr`, `gh`, `git pull`, and `git push` alone, without `cd ... &&` or `git -C` in front
   - Also leave off pipes (`| tail`, `| grep`), `2>&1 | ...`, `;`, `&&`, and variable assignments (`X=... cmd`): if any part of the line is not an excluded command, the whole line runs inside the sandbox and writes fail with `Operation not permitted`
-  - Run them without `dangerouslyDisableSandbox`: excluded commands already run outside the sandbox, and the flag only adds a permission dialog
+  - Run them without `dangerouslyDisableSandbox`: excluded commands (`docker`, `terraform`, `npm`, `npx`, `pnpm`, `yarn` too) already run outside the sandbox, and the validator denies the flag on them
+- To run any other command with `dangerouslyDisableSandbox: true`, start it with `sh -c : unsandboxed; ` (`sh -c : unsandboxed; git fetch origin`). The validator denies the flag without this prefix; the prefix keeps `allow` rules from matching, so the auto-mode classifier reviews the command
 - Don't delete temporary files with `rm`: the organization settings make `rm` an ask, so the user gets a dialog every time. Leave them in `$TMPDIR`
 - Find repositories with `ghq list -p` and use that clone; don't clone into `/tmp`
 - Update a PR branch by rebase (don't use the merge commit of `gh pr update-branch`), and when pointing to a merge, use `gh pr merge --merge` (no `--squash`)
@@ -83,7 +84,7 @@
 ## Hooks
 
 - A PreToolUse validator denies or asks on destructive Bash commands and sensitive paths; deny messages name the alternative. The list of sensitive paths is the `SENSITIVE_PATHS` table in dotfiles `configs/claude/hooks/test-pretooluse-validate-command.sh`
-- On deny, use only the alternative the hook message names (key files → the user runs it with the `!` prefix, since a `Read()` deny doesn't say so). Don't achieve the denied effect with another command (`git branch -D` → `git update-ref -d`, `rm -rf` → `find -delete`, etc.). Even if the user approves in conversation, don't work around it — report the situation and ask for direction. If a gate is too strict, fix the hook itself. Deletions are ask rather than deny so that an approval path exists; a deny workaround has actually caused an incident
+- On deny, use only the alternative the hook message names (key files → the user runs it with the `!` prefix, since a `Read()` deny doesn't say so). Don't achieve the denied effect with another command (`git stash drop` → `git update-ref -d refs/stash`, `rm -rf` → `find -delete`, etc.). Even if the user approves in conversation, don't work around it — report the situation and ask for direction. If a gate is too strict, fix the hook itself. Deletions are ask rather than deny so that an approval path exists; a deny workaround has actually caused an incident
 - settings.json `Read()`/`Edit()` deny rules don't apply to `grep -r`, `find -exec`, or files a script opens itself, and the validator only sees paths written in the command. Files named like `*key*`/`*token*`/`*password*`/`*secret*` are not in the validator (too many false positives), so don't touch them via Bash yourself
 
 ## AWS

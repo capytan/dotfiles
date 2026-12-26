@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 承認なしで sandbox の外で走るので、読み取りだけにしてツールを更新しない。
-# brew は brew update が要るので brew-collect.sh（ask）に分け、その出力（$OUT/brew/）を読む。
+# brew は brew update が要るので brew-collect.sh（allow に入れない）に分け、その出力（$OUT/brew/）を読む。
 # candidates.tsv の列（check.sh が読む）: kind name cur cand published hours repo marks
 #   kind は uv-self uv-tool mise-self mise-tool brew-formula brew-dep brew-cask gh-ext-precompiled gh-ext-script zeno
 #   cand が空の行は候補なし（168 時間以上たった新しい版が無い）。marks は「;」区切りの印

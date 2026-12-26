@@ -20,8 +20,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 
 | 項目 | 事実 | 手順への影響 |
 |---|---|---|
-| 権限 | settings の `ask` に `Bash(brew *)` と、mise のツールを入れる・切り替えるサブコマンド（`install`、`use`、`x`、`exec`、`upgrade`、`self-update`、`plugins`、`settings`）と消すサブコマンド（`uninstall`、`prune`、`implode`、`unuse`）がある | brew は読み取りの `brew outdated` でも毎回確認が出る。`mise outdated` は出ない。確認の出るコマンドは 1 回にまとめて回数を減らす |
-| sandbox | sandbox はネットワークと `~/.config/gh` を止めるので、収集と確認のコマンドは sandbox の外で動かす必要がある。外で動かすたびに承認が出る。そこで settings の excludedCommands と allow に `bash ~/.claude/skills/update-local-tools/scripts/collect.sh` と `check.sh`（引数つきも）を入れ、承認なしで外で動くようにしてある。`brew-collect.sh` も外で動くが、`brew update` が Homebrew の状態を変えるので ask にしてある。sandbox の中と外で `$TMPDIR` が違う（中は `/tmp/claude-*`、外は `/var/folders/...`） | 手順 1・2 は script 3 本を、書いたとおりの文字列で 1 本ずつ単独で呼ぶ。`"${SKILL_DIR}"` などの変数、`cd`、`;`・`&&`・`|`、前に付けた変数の代入があると allow に当たらず承認が出る。excludedCommands にも当たらず sandbox の中で走ると、script は「gh の認証が読めないので止める」と出して止まるので、付けたものを外して呼び直す。script は settings の deny で Edit・Write できないようにしてある（承認なしで外で走るため）。直すときは dotfiles の worktree で直して PR にする。script の出力（`$OUT` = 外の `$TMPDIR/local-tools/`）は script が表示するパスを Read で読む |
+| sandbox | sandbox はネットワークと `~/.config/gh` を止めるので、収集と確認のコマンドは sandbox の外で動かす必要がある。そこで settings の excludedCommands と allow に `bash ~/.claude/skills/update-local-tools/scripts/collect.sh` と `check.sh`（引数つきも）を入れ、auto mode の判定なしで外で動くようにしてある。`brew-collect.sh` も外で動くが、`brew update` が Homebrew の状態を変えるので allow に入れず、auto mode の判定に回す。sandbox の中と外で `$TMPDIR` が違う（中は `/tmp/claude-*`、外は `/var/folders/...`） | 手順 1・2 は script 3 本を、書いたとおりの文字列で 1 本ずつ単独で呼ぶ。`"${SKILL_DIR}"` などの変数、`cd`、`;`・`&&`・`|`、前に付けた変数の代入があると allow に当たらず auto mode の判定に回る。excludedCommands にも当たらず sandbox の中で走ると、script は「gh の認証が読めないので止める」と出して止まるので、付けたものを外して呼び直す。script は settings の deny で Edit・Write できないようにしてある（承認なしで外で走るため）。直すときは dotfiles の worktree で直して PR にする。script の出力（`$OUT` = 外の `$TMPDIR/local-tools/`）は script が表示するパスを Read で読む |
 | uv | `uv` は safe-chain のシェル関数（`wrapSafeChainCommand`）で包まれている。本体は `~/.local/bin/uv` | 更新系（`uv tool install` など）は `uv` で呼び、safe-chain を通す。`command -v safe-chain` が空なら更新系を止めて報告する。読み取りは `command uv` でよい |
 | mise のインストール経路 | 今は `~/.local/bin/mise`（standalone）。brew 経由だと `mise self-update` は使えない | 手順 1 で経路を判定して分岐する |
 | mise の検証設定 | aqua の cosign/slsa/github_attestations/minisign、github の attestations/slsa、`node.verify` が有効 | mise ツールの署名は mise がインストール時に検証する。表には「mise が検証」と書く |
@@ -68,7 +67,7 @@ git -C ~/dotfiles status --short
 
 ### 手順 1: 候補の収集（読み取りのみ）
 
-brew を対象に入れるときは、先に brew の収集を 1 回だけ流す（ask の承認が 1 回出る）。続けて全種類の収集を流す。
+brew を対象に入れるときは、先に brew の収集を 1 回だけ流す。続けて全種類の収集を流す。
 
 `collect.sh` と `check.sh` は、Bash ツールの既定の timeout（120 秒）を超える（2026-12-21 は `collect.sh` が 120 秒超、全候補の `check.sh` が 2 分 15 秒）。超えると background に回り、終わるまで出力を読めない。どちらも Bash ツールの `timeout` を 600000 にして呼ぶ。
 
@@ -110,7 +109,7 @@ bash ~/.claude/skills/update-local-tools/scripts/check.sh
 - 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md` に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は `check.md` を Read で読む。compare の全文は `$OUT/compare/<名前>.txt` に残る
 - 168 時間未満で印の無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
 - script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、reviewed か（homebrew/core の例外）、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
-- 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの承認が出るため）
+- 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの判定が要るため）
 
 #### 2-1. 公開日
 

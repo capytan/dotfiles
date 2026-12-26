@@ -46,6 +46,16 @@ check() {
   fi
 }
 
+# check_eq <label> <expected> <actual>
+check_eq() {
+  if [ "$3" = "$2" ]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    printf 'FAIL  expected=%s actual=%s  %s\n' "$2" "$3" "$1"
+  fi
+}
+
 # check_raw <expected> <label> <json> — tool_name 違いなど生 JSON を流す用
 check_raw() {
   local expected=$1 label=$2 json=$3 actual
@@ -171,30 +181,22 @@ check deny 'git clean --force'
 check allow 'git clean -n'
 
 # --- rule 4: 破壊的な削除 ---
-check ask 'git branch -D foo'
-check ask 'git branch --delete --force foo'
-check ask 'git branch -d -f foo'
-check ask 'git branch -f -d foo'
+check allow 'git branch -D foo'
 check ask 'git update-ref -d refs/heads/foo'
 check ask 'git update-ref --delete refs/heads/foo'
 check ask 'git worktree remove --force ../wt'
 check ask 'git worktree remove -f ../wt'
-check allow 'git branch -d foo'
-check allow 'git branch -vv'
-# branch 名に含まれる -D を flag と誤認しない
-check allow 'git checkout feature-D-42'
-check allow 'git branch -m feature-D-42 feature-D-43'
 check allow 'git update-ref refs/heads/foo HEAD'
 check allow 'git worktree remove ../wt'
 check allow 'git worktree list'
 
 # ask の規則が前にあっても、後ろの deny の規則が勝つ
-check deny 'git branch -D foo && rm -rf x'
+check deny 'git worktree remove -f x && rm -rf x'
 check deny 'git update-ref -d refs/heads/foo && rm -fr x'
 check deny 'git worktree remove --force x && sed -i s/a/b/ f'
-check deny 'git branch -D foo && gawk -i inplace 1 f'
+check deny 'git update-ref -d refs/heads/foo && gawk -i inplace 1 f'
 check deny 'rm -r x && cat ~/.ssh/id_rsa'
-check ask 'git branch -D foo && rm -r x'
+check ask 'git update-ref -d refs/heads/foo && rm -r x'
 
 # --- git diff は作業ツリーの外のパスも読む (--no-index が無くても、引用符で書いても) ---
 check ask 'git diff /dev/null ~/.aws/credentials'
@@ -259,6 +261,35 @@ check ask 'ls ~/.aws'
 check allow 'cat .env.example'
 check allow 'git log --oneline -- .env'
 check ask 'echo "$(<.env)"'
+# 読まない指定は止めない。同じコマンドにある本物のパスと、除外の指定に続く置換は止める
+check allow "git diff HEAD -- . ':(exclude).env*' > x.patch"
+check allow "git grep -n foo -- . ':!.env*' ':(top,exclude,icase)**/.env*'; ls"
+check allow "grep -rn foo . --exclude='.env*' --exclude-dir=.aws"
+check ask "git diff HEAD -- .env ':(exclude).env.local'"
+check ask "grep foo --exclude=.env* .env"
+check ask "grep foo --exclude-from=.env ."
+check ask "git grep foo -- ':!x'\$(cat .env)"
+check deny "git grep foo -- ':!x' a.pem"
+# 除外の指定に見える実在のパス
+check ask "cat ':!/../.env'"
+check ask 'cat -- --exclude=x/../.env'
+check ask "git grep foo -- ':!x/../.env'"
+check ask "cat ':!/.env'"
+check ask "git status; cat ':!/.env'"
+check ask "cat \"a;git diff \" ':!/.env'"
+check ask "git diff --no-index ':!/.env' b"
+check ask "git commit -F ':!/.env'"
+check allow "git -C ../x --no-pager diff -- ':!.env*' | head"
+check allow "git grep -nE 'a|b' -- . ':!.env*' ':(exclude)**/.env*' | head"
+check allow "git grep -n \"a;b\" -- ':(exclude).env*'; ruby -e 'p 1'"
+# `/` の重なりと `/./` は同じパス
+check ask 'cat ~/.config//gh/hosts.yml'
+check ask 'cat ~/.config/./gh/hosts.yml'
+# キー名や検索語は機微ディレクトリではない
+check allow "jq '.aws' a.json"
+check allow "yq '.kube' a.yml"
+check allow "rg '\\.aws' src"
+check ask 'ls .aws; pwd'
 # grep -i なので、直前の文字で別の語の一部と見分けないと拾ってしまう
 check allow "docker inspect -f '{{.Config.Env}}' web"
 check allow "jq '.detail.principal.AWS' event.json"
@@ -285,8 +316,19 @@ ask|dir|credentials|credentials
 ask|home-dir|.ssh|~/.ssh
 ask|home-dir|.aws|~/.aws
 ask|home-dir|.kube|~/.kube
+ask|home-dir|.config/gh|~/.config/gh
+ask|home-dir|.config/gcloud|~/.config/gcloud
+ask|home-dir|.azure|~/.azure
+ask|home-dir|.okta|~/.okta
+ask|home-dir|.gnupg|~/.gnupg
 ask|home-file|.docker/config.json|.docker/config.json
 ask|home-file|.netrc|.netrc
+ask|home-file|.git-credentials|.git-credentials
+ask|home-file|.vault-token|.vault-token
+ask|home-file|.terraformrc|.terraformrc
+ask|home-file|.terraform.d/credentials.tfrc.json|.terraform.d/credentials.tfrc.json
+ask|home-file|.claude/.credentials.json|.claude/.credentials.json
+ask|home-file|.claude/.device-keys.json|.claude/.device-keys.json
 ask|home-file|.npmrc|.npmrc
 ask|home-file|.yarnrc.yml|.yarnrc.yml
 ask|home-file|.bunfig.toml|.bunfig.toml
@@ -297,6 +339,23 @@ ask|file-only|token|
 ask|file-only|key|
 ask|file-only|password|
 ask|file-only|secret|
+ask|source|rb|
+ask|source|go|
+ask|source|py|
+ask|source|ts|
+ask|source|tsx|
+ask|source|js|
+ask|source|jsx|
+ask|source|mjs|
+ask|source|rs|
+ask|source|java|
+ask|source|kt|
+ask|source|swift|
+ask|source|sh|
+ask|source|lua|
+ask|source|vue|
+ask|source|erb|
+ask|source|tf|
 TABLE
 )
 
@@ -318,6 +377,7 @@ file_globs() {
     home-dir) printf '%s\n' "~/$2/**" ;;
     home-file) printf '%s\n' "~/$2" ;;
     file-only) printf '%s\n' "**/*$2*" ;;
+    source) printf '%s\n' "!**/*.$2" ;;
     *) printf 'unknown kind: %s\n' "$1" >&2; return 1 ;;
   esac
 }
@@ -344,19 +404,30 @@ actual_file_rules() {
 }
 
 # check_file_rules <tier> — 完全一致。settings.json に直接足したルールも失敗にする
+# diff <(...) <(...) は sandbox の中で /dev/fd を開けず、出力が空になって一致に見えるので使わない
 check_file_rules() {
-  local d
-  d=$(diff <(expected_file_rules "$1") <(actual_file_rules "$1"))
-  if [ -z "$d" ]; then
+  local expected actual
+  expected=$(expected_file_rules "$1")
+  actual=$(actual_file_rules "$1")
+  if [ "$expected" = "$actual" ]; then
     pass=$((pass + 1))
   else
     fail=$((fail + 1))
-    printf 'FAIL  settings.json %s の Read()/Edit() が表と一致しない (< 表のみ / > settings.json のみ)\n%s\n' "$1" "$d"
+    printf 'FAIL  settings.json %s の Read()/Edit() が表と一致しない\n表のみ:\n%s\nsettings.json のみ:\n%s\n' "$1" \
+      "$(grep -Fxv -e "$actual" <<<"$expected")" "$(grep -Fxv -e "$expected" <<<"$actual")"
   fi
 }
 
 check_file_rules deny
 check_file_rules ask
+
+# `!` は前にあるルールだけを打ち消す。password、secret、.env、secrets/ のルールより前に置かないと、
+# secret_token.rb や secrets/x.rb まで外れる
+for _tool in Read Edit; do
+  check_eq "$_tool の並び: token と key、\`!\`、ほかの相対パターンの順" 'name not other' \
+    "$(jq -r --arg t "$_tool(" --arg n '^\*\*/\*(token|key)\*$' '.permissions.ask[] | select(startswith($t)) | .[5:-1] | select(startswith("~/") | not)
+      | if startswith("!") then "not" elif test($n) then "name" else "other" end' "$SETTINGS" | uniq | paste -sd' ' -)"
+done
 
 # reason <command> -> validator の permissionDecisionReason (判定なしなら空)
 reason() {
@@ -410,6 +481,9 @@ while IFS='|' read -r tier kind name tokens; do
       check "$tier" "ls proj/$name/"
       check "$tier" "cat \"\$HOME/$name/config\""
       check "$tier" "cat ~/\\$name/config"
+      check "$tier" "grep -r . \"/Users/someone/$name\""
+      check "$tier" "grep -r . /Users/someone/$name; pwd"
+      check allow "ls ~/$name-backup"
       # ドメイン名などの一部は拾わない
       check allow "docker pull public.ecr$name/amazonlinux"
       ;;
@@ -421,6 +495,7 @@ while IFS='|' read -r tier kind name tokens; do
       # validator は拾わない (Bash では false positive 過多)
       check allow "cat notes/api_$name.txt"
       ;;
+    source) ;;
     *)
       fail=$((fail + 1))
       printf 'FAIL  unknown kind: %s\n' "$kind"
@@ -466,7 +541,7 @@ check_cwd() {
 
 # 手元の push.default などで判定が変わらないように
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-push_tmp=$(mktemp -d)
+push_tmp=$(mktemp -d "${TMPDIR:-/tmp}/push.XXXXXX")
 trap 'rm -rf "$push_tmp"' EXIT
 for b in main feat; do
   git init -q "$push_tmp/$b"
@@ -818,7 +893,7 @@ check deny "git reset --ha''rd"
 check deny 'git reset --har\d'
 check deny 'r""m -rf /tmp/x'
 check deny 'git cl""ean -fd'
-check ask 'git branch -""D x'
+check ask 'git update-ref -""d x'
 check ask 'r""m -r /tmp/x'
 check ask 'r\imraf dist'
 check deny 'sed -""i s/a/b/ f'
@@ -862,7 +937,7 @@ check allow "$(printf 'sed -n 1,20p a.md\nrg -n "foo|bar" -i --glob="*.md"')"
 check allow "$(printf 'git fetch\nmake clean\ncut -d"|" -f2 out.txt')"
 # find の終端でない `;` では segment を切らない
 check deny 'git -c a.b=";" reset --ha""rd'
-check ask 'git -c a.b=";" branch -""D x'
+check ask 'git -c a.b=";" update-ref -""d x'
 check deny 'rm ";" -r""f x'
 check deny 'rm \; -r""f x'
 check allow 'find "$(pwd)"/src -exec sed -n 1p {} ";" -exec grep -i x {} \;'
@@ -887,16 +962,6 @@ check_raw allow 'tool_name=Read' '{"tool_name": "Read", "tool_input": {"file_pat
 check_raw allow 'empty command' '{"tool_name": "Bash", "tool_input": {"command": ""}}'
 
 # --- fail-closed: jq が無い・parse できないなら非 0 で抜け、settings.json の onFailure: "block" で止まる ---
-# check_eq <label> <expected> <actual>
-check_eq() {
-  if [ "$3" = "$2" ]; then
-    pass=$((pass + 1))
-  else
-    fail=$((fail + 1))
-    printf 'FAIL  expected=%s actual=%s  %s\n' "$2" "$3" "$1"
-  fi
-}
-
 # PATH=/nonexistent では HOOK_BASH を探せないので、先に絶対パスにしておく
 hook_bash_path=$(command -v "$HOOK_BASH")
 PATH=/nonexistent "$hook_bash_path" "$HOOK" <<<'{"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}' 2>/dev/null
@@ -925,7 +990,160 @@ check_eq '案内が付かない: herestring' 0 \
 check_eq '案内が付かない: ${HOME} の本物の rm' 0 \
   "$(reason_of 'rm -rf "${HOME}/tmp/x"' | grep -c '検査されます')"
 
-SHIM_DIR=$(mktemp -d)
+# --- settings.json の permissions.ask: Bash() のルール ---
+# Claude Code と同じく、`*` が末尾の ` *` だけのルールは引数の無い形にも一致する
+_ASK_BASH=$(jq -r '.permissions.ask[] | select(startswith("Bash(")) | .[5:-1]' "$SETTINGS")
+# check_ask_rule <ask|none> <command>
+check_ask_rule() {
+  local p actual=none
+  while IFS= read -r p; do
+    # shellcheck disable=SC2053
+    if [[ "$2" == $p ]] || [[ "$p" == *' *' && "${p%' *'}" != *'*'* && "$2" == "${p%' *'}" ]]; then
+      actual=ask
+      break
+    fi
+  done <<<"$_ASK_BASH"
+  check_eq "ask のルール: $2" "$1" "$actual"
+}
+while IFS= read -r _c; do
+  check_ask_rule ask "$_c"
+done <<'EOF'
+sudo ls
+su - root
+chmod u+s bin/x
+git push origin main
+git -C ../x push origin HEAD:main
+git push origin --delete foo
+git push origin :foo
+git checkout -- a.txt
+git -C ../x checkout -- a.txt
+git restore a.txt
+git -c core.pager=cat restore a.txt
+git stash drop
+git -C ../x stash drop
+git stash clear
+git -C ../x stash clear
+gh workflow run deploy.yml
+gh workflow -R o/r run deploy.yml
+gh workflow -R o/r disable deploy.yml
+npm publish
+npm --registry=https://example.com publish
+cargo publish
+cargo +nightly publish
+gem push x.gem
+terraform apply
+terraform -chdir=envs/prod apply
+terraform -chdir=envs/prod apply -auto-approve
+terraform destroy
+terraform -chdir=envs/prod destroy
+terraform -chdir=envs/prod import aws_s3_bucket.a b
+kubectl apply -f x.yml
+kubectl -n prod apply -f x.yml
+kubectl --context prod delete pod x
+helm install a b
+helm -n prod upgrade a b
+docker push x
+docker --context prod push x
+docker system prune
+docker --context prod system prune -a
+docker rmi x
+docker --context prod rmi x
+brew uninstall --zap --cask x
+mise implode
+mise --yes implode
+curl -X POST https://example.com
+curl -s https://example.com -d a=b
+ssh host ls
+psql -c 'select 1'
+sqlite3 x.db 'select 1'
+EOF
+while IFS= read -r _c; do
+  check_ask_rule none "$_c"
+done <<'EOF'
+tar -x -C out
+unzip a.zip
+kill 123
+git merge --ff-only origin/main
+git rebase --exec 'make test' main
+git branch -D foo
+brew upgrade --dry-run
+brew uninstall x
+mise exec -- node -v
+terraform -chdir=envs/prod plan
+terraform -chdir=envs/prod validate
+kubectl -n prod get pods
+git -C ../x stash list
+git push -u origin feature
+EOF
+
+# allow の Bash() は一覧と完全一致で照合する。危険なものを並べる方式は、`git commit:*` や `git *` のような
+# 別の書き方を見落とす。足すときは、引数やリポジトリの設定でプログラムを実行できないか、ファイルを書けないかを確かめる
+check_eq 'allow の Bash() は一覧と一致する' "$(sort <<'EOF'
+Bash(bash ~/.claude/skills/update-local-tools/scripts/collect.sh)
+Bash(bash ~/.claude/skills/update-local-tools/scripts/check.sh)
+Bash(bash ~/.claude/skills/update-local-tools/scripts/check.sh *)
+Bash(git status *)
+Bash(git add *)
+Bash(git pull *)
+Bash(git tag *)
+Bash(git rev-parse *)
+Bash(git config --get *)
+Bash(git config --get-all *)
+Bash(git config --list *)
+Bash(git config -l *)
+Bash(git blame *)
+Bash(git ls-files *)
+Bash(gh pr view *)
+Bash(gh pr diff *)
+Bash(gh pr list *)
+Bash(gh issue view *)
+Bash(gh issue list *)
+Bash(gh repo view *)
+Bash(gh workflow *)
+Bash(gh run view *)
+Bash(gh auth status)
+Bash(ls *)
+Bash(cat *)
+Bash(head *)
+Bash(tail *)
+Bash(pwd)
+Bash(which *)
+Bash(date)
+Bash(diff *)
+Bash(mkdir *)
+Bash(touch *)
+Bash(echo *)
+Bash(grep *)
+Bash(npm list *)
+Bash(docker ps *)
+Bash(docker images *)
+Bash(terraform fmt *)
+Bash(terraform plan *)
+Bash(terraform validate *)
+Bash(terraform init *)
+Bash(terraform get *)
+Bash(terraform graph *)
+Bash(tr *)
+Bash(cut *)
+Bash(wc *)
+Bash(jq *)
+Bash(df *)
+Bash(du *)
+Bash(lsof *)
+Bash(whoami)
+Bash(uname *)
+Bash(hostname)
+Bash(uptime)
+Bash(pbcopy *)
+Bash(defaults read *)
+Bash(brew list *)
+Bash(brew info *)
+Bash(brew deps *)
+Bash(printf *)
+EOF
+)" "$(jq -r '.permissions.allow[] | select(startswith("Bash"))' "$SETTINGS" | sort)"
+
+SHIM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/shim.XXXXXX")
 mkdir -p "$SHIM_DIR/mise/shims" "$SHIM_DIR/untrusted"
 printf '[tools]\n' >"$SHIM_DIR/untrusted/mise.toml"
 printf '#!/bin/sh\necho "mise ERROR Config files in $PWD/mise.toml are not trusted" >&2\nexit 1\n' >"$SHIM_DIR/mise/shims/jq"
@@ -987,12 +1205,18 @@ failjq_run() {
   rc=$?
   echo "rc=$rc out=${out:+some}"
 }
+_FLAGJQ_DIR=$(mktemp -d "${TMPDIR:-/tmp}/flagjq.XXXXXX")
+cp "$HOOK" "$(dirname "$HOOK")/lib-hook-common.sh" "$_FLAGJQ_DIR/"
+sed -i.bak 's/^  "\$JQ_BIN" "\$@"$/  case "$*" in *dangerously*) return 3 ;; esac; "$JQ_BIN" "$@"/' "$_FLAGJQ_DIR/lib-hook-common.sh"
+"$HOOK_BASH" "$_FLAGJQ_DIR/$(basename "$HOOK")" >/dev/null 2>&1 \
+  <<<'{"tool_name":"Bash","tool_input":{"command":"git status --short","dangerouslyDisableSandbox":true}}'
+check_eq 'フラグを読む jq が失敗: exit 1' 1 $?
 check_eq 'jq -n が失敗: deny のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git reset --hard')"
-check_eq 'jq -n が失敗: ask のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git branch -D x')"
+check_eq 'jq -n が失敗: ask のコマンドは exit 1' 'rc=1 out=' "$(failjq_run 'git update-ref -d refs/heads/x')"
 check_eq 'jq -n が失敗: 通常のコマンドは allow' 'rc=0 out=' "$(failjq_run 'git status')"
 rm -rf "$SHIM_DIR"
 # --- 壊れた入力: exit 1 で止まり、入力と jq のエラーが TMPDIR に残る ---
-_DIAG_DIR=$(mktemp -d)
+_DIAG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/diag.XXXXXX")
 _diag_err=$(printf '{"tool_name":\n' | TMPDIR="$_DIAG_DIR" "$HOOK_BASH" "$HOOK" 2>&1 >/dev/null)
 _diag_rc=$?
 check_eq '壊れた入力: exit 1' 1 "$_diag_rc"
@@ -1107,28 +1331,103 @@ done
 
 # --- rule 14: excludedCommands のコマンドに dangerouslyDisableSandbox を付けた Bash ---
 check_unsandboxed() {
-  check_raw "$1" "rule 14: $2" "$(jq -nc --arg c "$2" '{tool_name: "Bash", tool_input: {command: $c, dangerouslyDisableSandbox: true}}')"
+  check_raw "$1" "フラグ付き: $2" "$(jq -nc --arg c "$2" '{tool_name: "Bash", tool_input: {command: $c, dangerouslyDisableSandbox: true}}')"
 }
+check_prefixed() { check_unsandboxed "$1" "sh -c : unsandboxed; $2"; }
 check_unsandboxed deny 'gh pr create --draft --title t --body-file b.md'
 check_unsandboxed deny 'harness notify manager --text "done"'
 check_unsandboxed deny 'herdr pane list'
 check_unsandboxed deny 'git push -u origin feature'
 check_unsandboxed deny 'git pull --rebase'
-check_unsandboxed allow 'python3 -m unittest'
-check_unsandboxed allow 'git branch -u origin/feature'
-check_unsandboxed allow 'git push origin feature > out.txt'
-check_unsandboxed allow 'git pull && make'
-check_unsandboxed allow 'git push'
+check_unsandboxed deny 'terraform plan'
+check_unsandboxed deny 'npm test'
+# reason_unsandboxed <command> -> フラグ付きで渡したときの理由
+reason_unsandboxed() {
+  "$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c, dangerouslyDisableSandbox: true}}')" |
+    jq -r '.hookSpecificOutput.permissionDecisionReason // ""'
+}
+# 案内のとおりにやり直すと通る: 除外したコマンドはフラグと前置きの両方を外し、ほかは前置きを足す
+while IFS= read -r _c; do
+  for _p in '' 'sh -c : unsandboxed; '; do
+    check_contains "フラグ付きの理由: $_p$_c" "$(reason_unsandboxed "$_p$_c")" 'の両方を外し'
+  done
+  check allow "$_c"
+done <<'EOF'
+gh pr view 1
+gh pr comment 1 --body "fixed (see a; b)"
+gh pr comment 1 --body 'costs $5 | `x`'
+gh pr comment 1 --body "it's \"a; b\""
+harness notify manager --text "a; b && c | d"
+docker ps -a
+EOF
+check_unsandboxed deny "$(printf 'harness notify manager --text "a\nb; c"')"
+check_contains '前置きを足す案内' "$(reason_unsandboxed 'git fetch origin')" '「sh -c : unsandboxed; 」を足して'
+check_unsandboxed allow 'sh -c : unsandboxed; git fetch origin'
+check_prefixed allow 'python3 -m unittest'
+check_prefixed allow 'git branch -u origin/feature'
+check_prefixed allow 'git push origin feature > out.txt'
+check_prefixed allow 'git pull && make'
+check_prefixed allow 'git push'
 # リダイレクトと $(...) は rule 13 がつなぎに数えないが、除外の前方一致には外れて sandbox の中で動く
-check_unsandboxed allow 'gh api repos/a/b > out.json'
-check_unsandboxed allow 'gh pr view 1 2>/dev/null'
-check_unsandboxed allow 'gh pr diff 1 2>&1'
-check_unsandboxed allow 'herdr pane list > x'
-check_unsandboxed allow 'harness notify manager --text x < in.txt'
-check_unsandboxed allow 'gh pr create --body "$(cat b.md)"'
-for _c in push pull; do
-  check_eq "rule 14: git $_c は excludedCommands にある" 1 "$(jq --arg c "git $_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
+check_prefixed allow 'gh api repos/a/b > out.json'
+check_prefixed allow 'gh pr view 1 2>/dev/null'
+check_prefixed allow 'gh pr diff 1 2>&1'
+check_prefixed allow 'herdr pane list > x'
+check_prefixed allow 'harness notify manager --text x < in.txt'
+check_prefixed allow 'gh pr create --body "$(cat b.md)"'
+for _c in harness gh herdr docker terraform npm npx pnpm yarn 'git push' 'git pull'; do
+  check_eq "rule 14: $_c は excludedCommands にある" 1 "$(jq --arg c "$_c *" '[.sandbox.excludedCommands[] | select(. == $c)] | length' "$SETTINGS")"
 done
+
+
+# --- rule 15: フラグ付きの実行は、前置きがあるときだけ通す ---
+# どの settings の allow に一致するコマンドでも、前置きの無い形は通さない
+while IFS= read -r _c; do
+  check_unsandboxed deny "$_c"
+  check_prefixed allow "$_c"
+  check allow "$_c"
+done <<'EOF'
+grep -r example /Users/someone/.config
+cat ~/.config/g?/hosts.yml
+git commit -m x
+git status --short
+bin/verify-tests run
+bin/rails runner x
+python3 -m unittest
+for i in 1 2; do ls; done
+EOF
+check_unsandboxed deny "$(printf '# comment\ncat <<EOF\nx\nEOF')"
+check_prefixed allow "$(printf '# comment\ncat <<EOF\nx\nEOF')"
+# 前置きは先頭の決まった形だけ。フラグの無いコマンドでは外さない
+check_unsandboxed deny 'git status; sh -c : unsandboxed;'
+check_unsandboxed deny 'sh -c : unsandboxed && git status'
+check_unsandboxed deny 'echo "sh -c : unsandboxed;"; git status'
+check deny 'sh -c : unsandboxed; gh pr view 1'
+# 前置きがあっても、ほかの rule はそのまま当たる
+check_prefixed deny 'rm -rf build'
+check_prefixed deny 'gh pr view 1 && echo done'
+check_prefixed deny 'gh pr view 1'
+check_prefixed ask 'cat ~/.aws/credentials'
+check_unsandboxed ask 'cat ~/.aws/credentials'
+# 前置きに一致する allow が保存されていたら、前置きがあっても通さない
+_PRE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/prefix.XXXXXX")
+mkdir -p "$_PRE_DIR/home/.claude" "$_PRE_DIR/proj/.claude"
+prefix_decision() {
+  local json out
+  json=$(jq -nc --arg d "$_PRE_DIR/proj" '{tool_name: "Bash", cwd: $d, tool_input: {command: "sh -c : unsandboxed; git status", dangerouslyDisableSandbox: true}}')
+  # HOME を変えるのは hook だけにする。mise の jq は HOME が変わると動かない
+  out=$(HOME=$_PRE_DIR/home CLAUDE_PROJECT_DIR='' "$HOOK_BASH" "$HOOK" <<<"$json") || { echo error; return; }
+  if [ -z "$out" ]; then echo allow; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$out"; fi
+}
+check_eq 'rule 15: 前置きの allow が無い settings' allow "$(prefix_decision)"
+for _f in home/.claude/settings.json proj/.claude/settings.json proj/.claude/settings.local.json; do
+  printf '{"permissions":{"allow":["Bash(sh -c : unsandboxed)"]}}' >"$_PRE_DIR/$_f"
+  check_eq "rule 15: 前置きの allow がある $_f" deny "$(prefix_decision)"
+  printf '{"permissions":{"allow":["Bash(sh scripts/x.sh)"]}}' >"$_PRE_DIR/$_f"
+done
+check_eq 'rule 15: ほかの sh の allow では止めない' allow "$(prefix_decision)"
+check_eq 'rule 15: 前置きに一致する allow が無い' '' \
+  "$(jq -r '.permissions.allow[] | select(test("^Bash(\\((sh|\\*)|$)"))' "$SETTINGS")"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
