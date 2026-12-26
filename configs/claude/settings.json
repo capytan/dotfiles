@@ -510,7 +510,8 @@
       "allowLocalBinding": true,
       "allowUnixSockets": [
         "/tmp/cc-socks",
-        "/private/tmp/cc-socks"
+        "/private/tmp/cc-socks",
+        "/private/tmp/claude/test-socks"
       ]
     },
     "filesystem": {
