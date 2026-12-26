@@ -48,7 +48,7 @@ bash が double quote 内 / unquoted heredoc 本文で**実行**を起こせる�
 - `ext` / `key`: validator は cwd の内外を問わず拾う。settings.json の相対パターンは gitignore 意味論で cwd 以下にしか効かない。home 配下の鍵は `~/.ssh/...` で個別に塞いでいる
 - `home-dir` / `home-file`: validator は場所を問わず拾い、settings.json は `~/` 配下だけ。Bash の文字列からは `~` / `$HOME` / 絶対パスを区別できないので、validator は場所を問わないしかない
 - `file-only` (`*key*` 等): settings.json だけ。Bash では false positive が多すぎるので validator は拾わない
-- `source` (`!**/*.rb` 等): settings.json だけ。名前に key や token を含むソースコードを `file-only` から除く。`!` は前にあるルールだけを打ち消すので、`file-only` の後ろ、`.env` や `secrets/` の前に置く (並びもテストで固定)。設定やメモに使う拡張子 (`.json` `.yml` `.txt` `.md` など) と拡張子なしは除かない。除く側を列挙するのは、知らない拡張子を ask に残すため
+- `source` (`!**/*.rb` 等): settings.json だけ。名前に key や token を含むソースコードを ask から除く。`!` は前にあるルールだけを打ち消すので、`*token*` と `*key*` の後ろ、`*password*`、`*secret*`、`.env`、`secrets/` の前に置く (並びもテストで固定)。password と secret を除かないのは、`secret_token.rb` や `secrets.tf` のように値を直に書くファイルがあるため。設定やメモに使う拡張子 (`.json` `.yml` `.txt` `.md` など) と拡張子なしは除かない。除く側を列挙するのは、知らない拡張子を ask に残すため
 
 settings.json には意味の重複する行 (`.env*` と `**/.env*`、deny 側の `Edit()`) が残っており、表は現状をそのまま記述している。整理するときは kind の定義ごと変える。
 
@@ -71,7 +71,7 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 残る範囲:
 
 - 語を割っていないコマンドは、引用の中の区切りで segment が切れる (`git -c 'a=b|c' reset --hard` は allow)
-- フラグやパスの全体を引用符で囲んだ形 (`rm "-rf" x`、`ls "$HOME/.ssh"`) は allow
+- フラグの全体を引用符で囲んだ形 (`rm "-rf" x`) は allow
 - `$'..'` のエスケープ (`\x2e` など)、変数、glob、`eval` で書いた語と、`bash -c` に渡す文字列や heredoc の本文の中の割った秘密のパス
 - `cat` / `tee` / `git` / `gh` の heredoc の後ろに同じ区切り語の heredoc があると、間のコマンドの引用を外さない。1 行に 2 つ宣言した `cat <<A <<B` の 2 つ目の本文に引用符があるときも同じ
 - コメントと heredoc の範囲が bash と違う形の後ろ: `${x:- #y}` `${x/ #/_}`、バッククォートの中のコメント、空白を含む引用した区切り語、`<<` の本文の字下げした区切り語、空の区切り語 (`<<''`)
@@ -85,7 +85,6 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 - 割った秘密のパスの直後に、空白なしのリダイレクトで `.pub` などのファイル名が続く形 (語全体が除かれる)
 - option の付いたラッパーの後ろのコマンドが、引数の `find` `-exec` `\;` のせいで `find` と読まれ、`\;` の後ろの割った語が検査されない形 (`sudo -n rm find -exec \; -r""f x`。`xargs -0`、`env -i`、`nice -5`、`time -p`、`command -p` に続く `rm`、`xargs -0` に続く `git`、`sudo -n` に続く `sed` も同じ)
 - `.pub` / `.example` が付く親ディレクトリの下の割った秘密のパス (`cat archive.pub/key.p""em`)
-- `.ssh` `.aws` `.kube` の直後に空白なしで区切りが続く割った語 (`ls .s""sh; pwd`)
 - heredoc の本文の中の、`git -c` の値に区切りがあって割った `reset`
 - `$((1<<n))` を heredoc の宣言と読み、同じ名前の行があるとそこまでの引用を外さない
 - `git rm --cached` が 1 つあると、別の segment の `rm -r` の ask も消える
@@ -108,4 +107,15 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 
 ## excludedCommands の dangerouslyDisableSandbox (rule 14)
 
-除外したコマンドを単独で実行するのに `dangerouslyDisableSandbox: true` は要らない。付けなくても sandbox の外で動くので deny して付けずにやり直させる。対象は、先頭が `harness` / `gh` / `herdr` / `git push` / `git pull` で引数があり（引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す）、`;` `&` `|` `<` `>` `$` バッククォート `(` `)` と改行を含まない 1 行だけ。rule 13 はリダイレクトと引用符の中の `$(...)` をつなぎに数えないが、その形は除外の前方一致に外れて sandbox の中で動き失敗するので、フラグが要る。迷う形は通す（allow に無ければ auto mode の判定に回る）。
+除外したコマンドを単独で実行するのに `dangerouslyDisableSandbox: true` は要らない。付けなくても sandbox の外で動くので deny して付けずにやり直させる。対象は、先頭が `harness` / `gh` / `herdr` / `git push` / `git pull` で引数があり（引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す）、`;` `&` `|` `<` `>` `$` バッククォート `(` `)` と改行を含まない 1 行だけ。rule 13 はリダイレクトと引用符の中の `$(...)` をつなぎに数えないが、その形は除外の前方一致に外れて sandbox の中で動き失敗するので、フラグが要る。迷う形はここでは止めず、rule 15 に任せる。
+
+## dangerouslyDisableSandbox の前置き (rule 15)
+
+フラグ付きの実行は、先頭に `sh -c : unsandboxed;` があるときだけ通し、無ければ deny してやり直させる。allow に一致するコマンドは、フラグを付けても確認も auto mode の判定もなしに sandbox の外で動く。sandbox が隠す認証情報を親ディレクトリや glob から読むこと、`git commit` の hook やテストの runner を sandbox の中で書き換えてから外で動かすことが、これで通ってしまう。
+
+- コマンドを列挙して ask にしないのは、allow が project、`settings.local.json`、`--settings` にもあり、hook から全部を読めないため。列挙に無いものが判定なしで外に出る
+- 全部を ask にしないのは、allow に無いコマンドまでダイアログになるため。hook の出力には、auto mode の判定に回す指定が無い
+- `;` でつないだコマンドは、全部が allow に一致しないと通らない（[Permissions](https://code.claude.com/docs/en/permissions)）。`sh -c : unsandboxed` は何もしない 1 文で、読み取りだけのコマンドの一覧に無く、`Bash(*)` や `Bash(sh *)` のような広い allow は auto mode で無効になる。ask と deny は、つないだコマンドの 1 つずつに当たるので変わらない
+- 変数の代入 (`X=1 cmd`) を前置きにしないのは、`for` や `#` で始まるコマンドに付けられないため
+- 前置きは最初に外してから検査する。残すと rule 13 が `gh` などのつなぎに数える
+- ダイアログで「今後は確認しない」を選ぶと、つないだコマンドごとに allow が保存される。`Bash(sh -c : unsandboxed)` が入ると、この rule は働かなくなるので消す

@@ -43,6 +43,16 @@ if ! COMMAND=$(printf '%s' "$INPUT" | jq -r '.tool_input | if type == "object" t
   echo "invalid hook input: tool_input.command is not a string" >&2
   exit 1
 fi
+# rule 15 の前置きを外してから検査する。残すと rule 13 が gh などのつなぎに数える。
+# jq はキーが入力にあるときだけ実行する (全 Bash の hot path なので)
+_UNSANDBOXED=0
+_UNSANDBOXED_PREFIX='sh -c : unsandboxed;'
+_PREFIXED=0
+if [[ "$INPUT" == *'"dangerouslyDisableSandbox"'* ]] &&
+  [ "$(printf '%s' "$INPUT" | jq -r '.tool_input.dangerouslyDisableSandbox // false' 2>/dev/null)" = "true" ]; then
+  _UNSANDBOXED=1
+  case "$COMMAND" in "$_UNSANDBOXED_PREFIX"*) _PREFIXED=1; COMMAND=${COMMAND#"$_UNSANDBOXED_PREFIX"} ;; esac
+fi
 _ORIG_COMMAND=$COMMAND
 _NOTE_HD=0
 _NOTE_SUBST=0
@@ -705,7 +715,7 @@ fi
 # 4. 破壊的な削除を確認 (ask)
 # - deny ではなく ask にするのは、ユーザー承認という逃げ道がないとエージェントが迂回コマンドを
 #   探すため
-# - git branch -D は止めない。消した commit は出力された SHA と reflog から戻せる
+# - git branch -D は止めない。消した commit は、削除のときに出力される SHA から戻せる (ブランチの reflog は一緒に消える)
 # - git update-ref -d は refs/stash も消せて、stash drop の ask の迂回になる
 if _cmd_grep '\bgit\b[^|;&`]*\bupdate-ref\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*d[a-zA-Z]*\b|--delete\b)'; then
   ask "git update-ref -d は ref (branch / tag / refs/stash) を直接削除します。対象 ref を確認の上で承認してください。"
@@ -754,7 +764,7 @@ fi
 # - 鍵名 `id_(rsa|ed25519|dsa|ecdsa)` を word boundary で拾う。他のツール由来
 #   (`id_xmss` 等) の追加は同じ alternation に足す
 # - `.env(rc)?\b` で dotenv と direnv (.envrc) の両方を拾う
-# - `\.(ssh|aws|kube)([/[:space:]]|$)` で末尾なし (ls ~/.ssh) も含めて拾う
+# - `\.(ssh|aws|kube)([^[:alnum:]_.-]|$)` で末尾なし (ls ~/.ssh) も含めて拾う
 # - `.env` と `.(ssh|aws|kube)` は名前の先頭に来たときだけ拾う。直前が英数字・`_`・`*` なら
 #   別の名前の一部 (`web.env`, `public.ecr.aws/`, `.Config.Env`) か glob (`*.env`)。
 #   除外を列挙で持つのは、引用符・`=`・`<`・`(` などの後ろに来る実パスを取りこぼさないため。
@@ -845,8 +855,8 @@ case "$_PATH_RULES_CMD" in
     [ $? -le 1 ] || { echo "grep failed" >&2; exit 1; }
     ;;
 esac
-if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube|azure|okta|gnupg|config/gh|config/gcloud)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.git-credentials\b|\.vault-token\b|\.terraformrc\b|\.terraform\.d/credentials\.tfrc\.json\b|\.claude/\.credentials\.json\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
-  ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube / ~/.azure / ~/.okta / ~/.gnupg / ~/.config/gh / ~/.config/gcloud 配下 / secrets・credentials ディレクトリ / .netrc / .git-credentials / .vault-token / .terraformrc / .terraform.d/credentials.tfrc.json / .claude/.credentials.json / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
+if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube|azure|okta|gnupg|config/gh|config/gcloud)([^[:alnum:]_.-]|$))|\b(secrets|credentials)/|\.netrc\b|\.git-credentials\b|\.vault-token\b|\.terraformrc\b|\.terraform\.d/credentials\.tfrc\.json\b|\.claude/\.(credentials|device-keys)\.json\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
+  ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube / ~/.azure / ~/.okta / ~/.gnupg / ~/.config/gh / ~/.config/gcloud 配下 / secrets・credentials ディレクトリ / .netrc / .git-credentials / .vault-token / .terraformrc / .terraform.d/credentials.tfrc.json / .claude/.credentials.json / .claude/.device-keys.json / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
 # 10. rm -rf の deny を迂回できる再帰削除を確認 (ask)。deny の rules より後ろで評価する
@@ -1208,9 +1218,7 @@ fi
 # - 除外したコマンドは付けなくても sandbox の外で動く
 # - リダイレクトや引用符の中の $(...) があると除外の前方一致に外れ、sandbox の中で動いて失敗するので、
 #   その形はフラグが要る。引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す
-# - jq はキーが入力にあるときだけ実行する (全 Bash の hot path なので)
-if [[ "$INPUT" == *'"dangerouslyDisableSandbox"'* ]] &&
-  [ "$(printf '%s' "$INPUT" | jq -r '.tool_input.dangerouslyDisableSandbox // false' 2>/dev/null)" = "true" ]; then
+if [ "$_UNSANDBOXED" = 1 ]; then
   _sb_cmd=""
   if [[ "$_ORIG_COMMAND" =~ ^[[:space:]]*(harness|gh|herdr|git[[:space:]]+push|git[[:space:]]+pull)[[:space:]]+[^\;\&\|\<\>\$\`\(\)[:space:]][^\;\&\|\<\>\$\`\(\)]*$ ]] && [[ "$_ORIG_COMMAND" != *$'\n'* ]]; then
     _sb_cmd=${BASH_REMATCH[1]}
@@ -1224,5 +1232,13 @@ if [ -n "$_lease_branch" ]; then
   ask "git push --force-with-lease でリモートのブランチ ($_lease_branch) を書き換えます。rebase した自分だけの PR を作り直すときに使う形で、リモートの先頭が指定の SHA のときだけ書き換わります。そのブランチに他の人の commit が無く、SHA がリモートの今の先頭か確認の上で承認してください。"
 fi
 
-[ -n "$_ASK_REASON" ] && _emit_ask
+[ -n "$_ASK_REASON" ] && { _emit_ask; exit 0; }
+
+# 15. dangerouslyDisableSandbox を付けた Bash は、前置きがあるときだけ通す
+# - allow に一致するコマンドは、フラグを付けても確認も auto mode の判定もなしに sandbox の外で動く。
+#   allow は project や --settings にもあり、hook からは全部を読めない。hook の出力にも、判定に回す指定が無い
+# - つないだコマンドは全部が allow に一致しないと通らないので、どの allow にも無い 1 文を先頭に置かせれば判定に回る
+if [ "$_UNSANDBOXED" = 1 ] && [ "$_PREFIXED" = 0 ]; then
+  deny "dangerouslyDisableSandbox を付けたコマンドは、そのままだと settings の allow に一致したときに判定なしで sandbox の外で動きます。sandbox の中で動くなら、フラグを外してください。外で動かす必要があるなら、フラグを付けたまま、先頭に「$_UNSANDBOXED_PREFIX 」を足して同じコマンドを実行し直してください (auto mode の判定に回ります)。"
+fi
 exit 0

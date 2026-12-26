@@ -57,6 +57,7 @@
 - sandbox's excludedCommands match by prefix, so run `harness`, `herdr`, `gh`, `git pull`, and `git push` alone, without `cd ... &&` or `git -C` in front
   - Also leave off pipes (`| tail`, `| grep`), `2>&1 | ...`, `;`, `&&`, and variable assignments (`X=... cmd`): if any part of the line is not an excluded command, the whole line runs inside the sandbox and writes fail with `Operation not permitted`
   - Run them without `dangerouslyDisableSandbox`: excluded commands already run outside the sandbox, and the validator denies the flag on them
+- To run any other command with `dangerouslyDisableSandbox: true`, start it with `sh -c : unsandboxed; ` (`sh -c : unsandboxed; git fetch origin`). The validator denies the flag without this prefix; the prefix keeps `allow` rules from matching, so the auto-mode classifier reviews the command
 - Don't delete temporary files with `rm`: the organization settings make `rm` an ask, so the user gets a dialog every time. Leave them in `$TMPDIR`
 - Find repositories with `ghq list -p` and use that clone; don't clone into `/tmp`
 - Update a PR branch by rebase (don't use the merge commit of `gh pr update-branch`), and when pointing to a merge, use `gh pr merge --merge` (no `--squash`)
