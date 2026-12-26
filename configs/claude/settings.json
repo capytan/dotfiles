@@ -178,7 +178,6 @@
       "Bash(gh workflow -* run *)",
       "Bash(gh workflow disable *)",
       "Bash(gh workflow -* disable *)",
-      "Bash(dangerouslyDisableSandbox:true)",
       "Bash(npm publish *)",
       "Bash(npm -* publish*)",
       "Bash(pip upload *)",

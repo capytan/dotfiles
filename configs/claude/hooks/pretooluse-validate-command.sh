@@ -1200,13 +1200,12 @@ if [ "$(printf '%s' "$_ORIG_COMMAND" | wc -c)" -le 8192 ] && [[ "$_ORIG_COMMAND"
   _chain=$(_chained_excluded_cmd)
   [ $? -ne "$_TOOL_FAILED" ] || exit 1
   if [ -n "$_chain" ]; then
-    deny "sandbox の excludedCommands にある ${_chain%%|*} を、${_chain#*|} でほかのコマンドとつないでいます。つなぐと除外が効かず sandbox の中で動いて失敗し、承認ダイアログが出ます。${_chain%%|*} は単独の Bash で実行し、前後のコマンドは別の Bash に分けてください (cd は付けず、git -C や --repo などで場所を指定します)。"
+    deny "sandbox の excludedCommands にある ${_chain%%|*} を、${_chain#*|} でほかのコマンドとつないでいます。つなぐと除外が効かず sandbox の中で動いて失敗します。${_chain%%|*} は単独の Bash で実行し、前後のコマンドは別の Bash に分けてください (cd は付けず、git -C や --repo などで場所を指定します)。"
   fi
 fi
 
 # 14. excludedCommands のコマンドを単独で実行するのに dangerouslyDisableSandbox を付けた Bash を deny
-# - 除外したコマンドは付けなくても sandbox の外で動く。付けると ask rule の
-#   Bash(dangerouslyDisableSandbox:true) に当たり、要らない承認ダイアログが出る
+# - 除外したコマンドは付けなくても sandbox の外で動く
 # - リダイレクトや引用符の中の $(...) があると除外の前方一致に外れ、sandbox の中で動いて失敗するので、
 #   その形はフラグが要る。引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す
 # - jq はキーが入力にあるときだけ実行する (全 Bash の hot path なので)
@@ -1217,7 +1216,7 @@ if [[ "$INPUT" == *'"dangerouslyDisableSandbox"'* ]] &&
     _sb_cmd=${BASH_REMATCH[1]}
   fi
   if [ -n "$_sb_cmd" ]; then
-    deny "$_sb_cmd は sandbox の excludedCommands にあり、dangerouslyDisableSandbox を付けなくても sandbox の外で動きます。付けると承認ダイアログが出るので、dangerouslyDisableSandbox を外して同じコマンドを実行し直してください。"
+    deny "$_sb_cmd は sandbox の excludedCommands にあり、dangerouslyDisableSandbox を付けなくても sandbox の外で動きます。dangerouslyDisableSandbox を外して同じコマンドを実行し直してください。"
   fi
 fi
 

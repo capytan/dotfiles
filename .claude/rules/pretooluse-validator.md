@@ -104,8 +104,8 @@ segment の先頭は、環境変数の代入・`command`・`env`・`\`・絶対�
 
 ## excludedCommands のつなぎ (rule 13)
 
-`harness` / `gh` / `herdr` を `;` `&&` `||` `|` 改行・先頭の変数の代入・heredoc・`$(...)` でほかとつなぐと、sandbox.excludedCommands の前方一致に外れて sandbox の中で動き、失敗して承認ダイアログになる。deny にするとダイアログを出さずに単独実行へやり直させられる。引用符の外だけを読む（`--text "a; b"`、`--jq '.[] | .x'` は単独）。heredoc の本文は読み飛ばす。対象は表 `_SANDBOX_EXCLUDED_CMDS` で持ち、settings.json の excludedCommands にあることをテストが照合する（実行時に読むと、読めないとき全コマンドが止まる）。
+`harness` / `gh` / `herdr` を `;` `&&` `||` `|` 改行・先頭の変数の代入・heredoc・`$(...)` でほかとつなぐと、sandbox.excludedCommands の前方一致に外れて sandbox の中で動き、失敗する。deny にすると、sandbox の外での再実行に進まず単独実行へやり直させられる。引用符の外だけを読む（`--text "a; b"`、`--jq '.[] | .x'` は単独）。heredoc の本文は読み飛ばす。対象は表 `_SANDBOX_EXCLUDED_CMDS` で持ち、settings.json の excludedCommands にあることをテストが照合する（実行時に読むと、読めないとき全コマンドが止まる）。
 
 ## excludedCommands の dangerouslyDisableSandbox (rule 14)
 
-除外したコマンドを単独で実行するのに `dangerouslyDisableSandbox: true` を付けると、ask rule の `Bash(dangerouslyDisableSandbox:true)` に当たって要らない承認ダイアログが出る。付けなくても sandbox の外で動くので deny して付けずにやり直させる。対象は、先頭が `harness` / `gh` / `herdr` / `git push` / `git pull` で引数があり（引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す）、`;` `&` `|` `<` `>` `$` バッククォート `(` `)` と改行を含まない 1 行だけ。rule 13 はリダイレクトと引用符の中の `$(...)` をつなぎに数えないが、その形は除外の前方一致に外れて sandbox の中で動き失敗するので、フラグが要る。迷う形は通す（ダイアログが残るだけで、守りは減らない）。
+除外したコマンドを単独で実行するのに `dangerouslyDisableSandbox: true` は要らない。付けなくても sandbox の外で動くので deny して付けずにやり直させる。対象は、先頭が `harness` / `gh` / `herdr` / `git push` / `git pull` で引数があり（引数の無い形は、除外に当たるかをコマンドごとに確かめていないので通す）、`;` `&` `|` `<` `>` `$` バッククォート `(` `)` と改行を含まない 1 行だけ。rule 13 はリダイレクトと引用符の中の `$(...)` をつなぎに数えないが、その形は除外の前方一致に外れて sandbox の中で動き失敗するので、フラグが要る。迷う形は通す（allow に無ければ auto mode の判定に回る）。
