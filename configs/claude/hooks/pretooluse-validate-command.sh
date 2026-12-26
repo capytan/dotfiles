@@ -845,8 +845,8 @@ case "$_PATH_RULES_CMD" in
     [ $? -le 1 ] || { echo "grep failed" >&2; exit 1; }
     ;;
 esac
-if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
-  ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube 配下 / secrets・credentials ディレクトリ / .netrc / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
+if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi '((^|[^[:alnum:]_*])(\.env(rc)?\b|\.(ssh|aws|kube|azure|okta|gnupg|config/gh|config/gcloud)([/[:space:]]|$))|\b(secrets|credentials)/|\.netrc\b|\.git-credentials\b|\.vault-token\b|\.terraformrc\b|\.terraform\.d/credentials\.tfrc\.json\b|\.claude/\.credentials\.json\b|\.docker/config\.json\b|\.tfvars\b|\.npmrc\b|\.yarnrc\.yml\b|\.bunfig\.toml\b|\.config/pip/pip\.conf\b|\.config/uv/uv\.toml\b)'; then
+  ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube / ~/.azure / ~/.okta / ~/.gnupg / ~/.config/gh / ~/.config/gcloud 配下 / secrets・credentials ディレクトリ / .netrc / .git-credentials / .vault-token / .terraformrc / .terraform.d/credentials.tfrc.json / .claude/.credentials.json / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
 # 10. rm -rf の deny を迂回できる再帰削除を確認 (ask)。deny の rules より後ろで評価する

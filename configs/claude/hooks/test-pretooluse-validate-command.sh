@@ -296,8 +296,18 @@ ask|dir|credentials|credentials
 ask|home-dir|.ssh|~/.ssh
 ask|home-dir|.aws|~/.aws
 ask|home-dir|.kube|~/.kube
+ask|home-dir|.config/gh|~/.config/gh
+ask|home-dir|.config/gcloud|~/.config/gcloud
+ask|home-dir|.azure|~/.azure
+ask|home-dir|.okta|~/.okta
+ask|home-dir|.gnupg|~/.gnupg
 ask|home-file|.docker/config.json|.docker/config.json
 ask|home-file|.netrc|.netrc
+ask|home-file|.git-credentials|.git-credentials
+ask|home-file|.vault-token|.vault-token
+ask|home-file|.terraformrc|.terraformrc
+ask|home-file|.terraform.d/credentials.tfrc.json|.terraform.d/credentials.tfrc.json
+ask|home-file|.claude/.credentials.json|.claude/.credentials.json
 ask|home-file|.npmrc|.npmrc
 ask|home-file|.yarnrc.yml|.yarnrc.yml
 ask|home-file|.bunfig.toml|.bunfig.toml
@@ -1035,6 +1045,11 @@ kubectl -n prod get pods
 git -C ../x stash list
 git push -u origin feature
 EOF
+
+# allow に一致すると、sandbox の外での再実行も確認なしで通る。引数やリポジトリの設定でプログラムを
+# 実行できるものと、引数でファイルを書けるものを allow に入れない
+check_eq 'allow に無い: 任意のプログラムの実行か、任意のファイルへの書き込みができるもの' '' \
+  "$(jq -r '.permissions.allow[] | select(test("^Bash\\((git (log|diff|show|commit|fetch|remote|wt|shortlog)|tree|rg|ag|eslint|prettier|black|ruff|flake8|mypy|pre-commit|tflint|uniq|sort|yq|base64|ps|pbpaste)( |\\))"))' "$SETTINGS")"
 
 SHIM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/shim.XXXXXX")
 mkdir -p "$SHIM_DIR/mise/shims" "$SHIM_DIR/untrusted"
