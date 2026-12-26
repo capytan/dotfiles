@@ -4,7 +4,7 @@ set -uo pipefail
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/pretooluse-pr-body.sh"
 HOOK_BASH="${HOOK_BASH:-bash}"
-TMPDIR=$(mktemp -d)
+TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/hook-test.XXXXXX")
 export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 

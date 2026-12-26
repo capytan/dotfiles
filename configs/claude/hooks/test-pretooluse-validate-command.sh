@@ -344,14 +344,17 @@ actual_file_rules() {
 }
 
 # check_file_rules <tier> — 完全一致。settings.json に直接足したルールも失敗にする
+# diff <(...) <(...) は sandbox の中で /dev/fd を開けず、出力が空になって一致に見えるので使わない
 check_file_rules() {
-  local d
-  d=$(diff <(expected_file_rules "$1") <(actual_file_rules "$1"))
-  if [ -z "$d" ]; then
+  local expected actual
+  expected=$(expected_file_rules "$1")
+  actual=$(actual_file_rules "$1")
+  if [ "$expected" = "$actual" ]; then
     pass=$((pass + 1))
   else
     fail=$((fail + 1))
-    printf 'FAIL  settings.json %s の Read()/Edit() が表と一致しない (< 表のみ / > settings.json のみ)\n%s\n' "$1" "$d"
+    printf 'FAIL  settings.json %s の Read()/Edit() が表と一致しない\n表のみ:\n%s\nsettings.json のみ:\n%s\n' "$1" \
+      "$(grep -Fxv -e "$actual" <<<"$expected")" "$(grep -Fxv -e "$expected" <<<"$actual")"
   fi
 }
 
@@ -466,7 +469,7 @@ check_cwd() {
 
 # 手元の push.default などで判定が変わらないように
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-push_tmp=$(mktemp -d)
+push_tmp=$(mktemp -d "${TMPDIR:-/tmp}/push.XXXXXX")
 trap 'rm -rf "$push_tmp"' EXIT
 for b in main feat; do
   git init -q "$push_tmp/$b"
@@ -925,7 +928,7 @@ check_eq '案内が付かない: herestring' 0 \
 check_eq '案内が付かない: ${HOME} の本物の rm' 0 \
   "$(reason_of 'rm -rf "${HOME}/tmp/x"' | grep -c '検査されます')"
 
-SHIM_DIR=$(mktemp -d)
+SHIM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/shim.XXXXXX")
 mkdir -p "$SHIM_DIR/mise/shims" "$SHIM_DIR/untrusted"
 printf '[tools]\n' >"$SHIM_DIR/untrusted/mise.toml"
 printf '#!/bin/sh\necho "mise ERROR Config files in $PWD/mise.toml are not trusted" >&2\nexit 1\n' >"$SHIM_DIR/mise/shims/jq"
@@ -992,7 +995,7 @@ check_eq 'jq -n が失敗: ask のコマンドは exit 1' 'rc=1 out=' "$(failjq_
 check_eq 'jq -n が失敗: 通常のコマンドは allow' 'rc=0 out=' "$(failjq_run 'git status')"
 rm -rf "$SHIM_DIR"
 # --- 壊れた入力: exit 1 で止まり、入力と jq のエラーが TMPDIR に残る ---
-_DIAG_DIR=$(mktemp -d)
+_DIAG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/diag.XXXXXX")
 _diag_err=$(printf '{"tool_name":\n' | TMPDIR="$_DIAG_DIR" "$HOOK_BASH" "$HOOK" 2>&1 >/dev/null)
 _diag_rc=$?
 check_eq '壊れた入力: exit 1' 1 "$_diag_rc"
