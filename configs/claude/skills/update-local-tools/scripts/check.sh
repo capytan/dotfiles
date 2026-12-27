@@ -56,6 +56,7 @@ osv_advisories() {
   grep -qxF "$name" "$OUT/brew/vulns.names" 2>/dev/null || return 0
   out=$(jq -r --arg n "$name" '
     if (.findings | type) != "array" or (.skipped_formulae | type) != "array" then error("findings か skipped_formulae が無い")
+    elif (.unscanned_formulae // {})[$n] == "resolution_error" then error("formula を解決できない")
     elif (.skipped_formulae | index($n)) or ((.unscanned_formulae // {}) | has($n)) then "SKIPPED"
     else (.findings[] | select(.formula==$n) | .vulnerabilities[] | "- OSV \(.id) fixed=\(.fixed_versions | join(",")) — \(.summary // "")"),
       (if (.outdated_without_sbom // []) | index($n) then "SCANNED-CANDIDATE" else "SCANNED" end)
