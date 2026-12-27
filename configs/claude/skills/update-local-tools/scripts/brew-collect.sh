@@ -36,12 +36,24 @@ if [ ${#onreq_outdated[@]} -gt 0 ]; then
   brew outdated --vulnerable "${onreq_outdated[@]}" > "$d/vulnerable.txt" 2> "$d/vulnerable.err" || true
 fi
 
-# 列: 親 依存 今 候補
+# 列: 親 依存 今 候補（今が「-」の依存は新しく入る）
 : > "$d/deps.tsv"
 for f in "${onreq_outdated[@]}"; do
   brew upgrade --dry-run --formula "$f" 2>/dev/null |
-    awk -v p="$f" '/Would upgrade .* dependenc/{on=1;next} /^==>/{on=0} on && NF>=3{print p"\t"$1"\t"$2"\t"$4}' >> "$d/deps.tsv"
+    awk -v p="$f" '
+      /^==>/ { on = /Would (upgrade|install) .*dependenc/; next }
+      on && $3=="->" { print p"\t"$1"\t"$2"\t"$4; next }
+      on && $2 ~ /^[0-9]/ && (NF==2 || $3 ~ /^\(/) { print p"\t"$1"\t-\t"$2 }
+    ' >> "$d/deps.tsv"
 done
 
-echo "formula: ${#formulae[@]}（自分で入れたもの ${#onreq_outdated[@]}）、cask: ${#casks[@]}、vulnerable: $(grep -c . "$d/vulnerable.txt" || true)"
+# 新しく入る依存は outdated に出ないので、info.tsv に足して公開時刻と確認の対象にする。
+new_deps=()
+while IFS= read -r n; do new_deps+=("$n"); done < <(awk -F'\t' '$3=="-"{print $2}' "$d/deps.tsv" | sort -u)
+if [ ${#new_deps[@]} -gt 0 ]; then
+  brew info --json=v2 "${new_deps[@]}" |
+    jq -r '.formulae[] | [.full_name, .tap, .ruby_source_path, .versions.stable, (.urls.stable.url // "-"), (.homepage // "-")] | @tsv' >> "$d/info.tsv"
+fi
+
+echo "formula: ${#formulae[@]}（自分で入れたもの ${#onreq_outdated[@]}）、新しく入る依存: ${#new_deps[@]}、cask: ${#casks[@]}、vulnerable: $(grep -c . "$d/vulnerable.txt" || true)"
 echo "出力: $d"

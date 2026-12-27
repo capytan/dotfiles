@@ -143,6 +143,14 @@ collect_mise_tools() {
   done 3< <(jq -r 'to_entries[] | [.key, .value.current, (.value.bump // "")] | @tsv' "$OUT/mise-outdated.json")
 }
 
+# PyPI の sdist を使う formula は url と homepage に github.com が無いことがあるので、PyPI の project_urls から探す。
+pypi_repo() {
+  local file=${1##*/}
+  curl -sf "https://pypi.org/pypi/${file%-*}/json" |
+    jq -r '.info | (.project_urls // {} | to_entries | sort_by(.key | test("source|repo|code"; "i") | not) | .[].value), .home_page // empty' |
+    sed -nE 's#^https?://(www\.)?github\.com/([^/]+/[^/#?]+).*#\2#p' | grep -v '^sponsors/' | sed -E 's/\.git$//' | head -1
+}
+
 tap_repo() {
   case "$1" in
     homebrew/core) echo Homebrew/homebrew-core ;;
@@ -166,25 +174,39 @@ collect_brew() {
     up=$(printf '%s\n%s\n' "$url" "$home" | sed -nE 's#.*github\.com/([^/]+/[^/#?]+).*#\1#p' | sed -E 's/\.git$//' | head -1)
     marks=""
     [ "$tap" = homebrew/core ] || [ "$kind" = brew-cask ] || marks="第三者 tap"
+    if [ -z "$ver" ]; then
+      ver=$(awk -F'\t' -v n="$name" '$2==n && $3=="-"{print $4; exit}' "$d/deps.tsv")
+      marks="${marks:+$marks;}新しく入る"
+    fi
+    if [ -z "$up" ]; then
+      case "$url" in https://files.pythonhosted.org/*) up=$(pypi_repo "$url") ;; esac
+    fi
     grep -qxF "${name##*/}" "$d/vulnerable.txt" 2>/dev/null && marks="${marks:+$marks;}現行版に既知の脆弱性（OSV）"
     [ "$sha" = "sha256=no_check" ] && marks="${marks:+$marks;}sha256 :no_check"
     if [ "$kind" != brew-dep ] && [ "$(major_prefix "$name" "${cur%%_*}")" != "$(major_prefix "$name" "${ver%%_*}")" ]; then
       marks="${marks:+$marks;}メジャー跨ぎ"
     fi
     [ "${cur%_*}" = "${ver%_*}" ] && marks="${marks:+$marks;}revision だけ"
-    if [ -z "$pub" ]; then marks="${marks:+$marks;}公開時刻不明"; fi
+    if [ -z "$pub" ]; then marks="${marks:+$marks;}公開時刻不明"
+    elif [ "$tap" = homebrew/core ] && [ "$kind" != brew-cask ] && ! is_old "$pub"; then marks="${marks:+$marks;}168 時間未満"
+    fi
     row "$kind" "$name" "$cur" "$ver" "$pub" "$( [ -n "$pub" ] && hours_since "$pub")" "$up" "$marks" >> "$d/rows.tsv"
   done 3< "$d/info.tsv"
-  # 巻き込まれる依存が 168 時間未満なら、親に印を付ける（依存が見送りなら親も見送り）。
-  local young
+  # 親に付ける印。homebrew/core の依存の新しさは見送りの理由にしないので、第三者 tap と公開時刻不明の依存と分ける。
+  local young core_young dm
   while IFS=$'\t' read -r -u 3 kind name cur ver pub h up marks; do
-    marks=$(undash "$marks"); pub=$(undash "$pub"); h=$(undash "$h"); up=$(undash "$up")
+    marks=$(undash "$marks"); pub=$(undash "$pub"); h=$(undash "$h"); up=$(undash "$up"); cur=$(undash "$cur")
     if [ "$kind" = brew-formula ]; then
-      young=$(awk -F'\t' -v p="$name" '$1==p{print $2}' "$d/deps.tsv" |
-        while read -r dep; do
-          awk -F'\t' -v n="$dep" '$2==n && ($6=="-" || $6+0 < 168){print n"("$6"h)"}' "$d/rows.tsv"
-        done | paste -sd, -)
+      young="" core_young=""
+      while read -r dep; do
+        dm=$(awk -F'\t' -v n="$dep" '$2==n && ($6=="-" || $6+0 < 168){print ($6!="-" && $8!~/第三者 tap/ ? "core" : "other")" "n"("$6"h)"}' "$d/rows.tsv")
+        case "$dm" in
+          "core "*) core_young="${core_young:+$core_young,}${dm#core }" ;;
+          "other "*) young="${young:+$young,}${dm#other }" ;;
+        esac
+      done < <(awk -F'\t' -v p="$name" '$1==p{print $2}' "$d/deps.tsv")
       [ -n "$young" ] && marks="${marks:+$marks;}依存が 168 時間未満: $young"
+      [ -n "$core_young" ] && marks="${marks:+$marks;}core の依存が 168 時間未満: $core_young"
     fi
     row "$kind" "$name" "$cur" "$ver" "$pub" "$h" "$up" "$marks"
   done 3< "$d/rows.tsv"

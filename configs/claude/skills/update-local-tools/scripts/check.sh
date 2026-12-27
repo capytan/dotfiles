@@ -2,6 +2,7 @@
 # 使い方: check.sh [--full] [<name> ...]
 # 報道の確認（WebSearch）と、差分を読んで判定するのは呼んだ側が行う。
 # 168 時間未満で現行版に脆弱性の印も無い候補は、見送りが決まるので 2-2 の advisory だけを見る。
+# homebrew/core の formula は経過時間で見送らないので、168 時間未満でも 2-3・2-4 を見る。
 # advisory を読んで現行版が影響を受けると分かった候補（修正版の例外）は、--full <name> で 2-3・2-4 も回す。
 # 落とした成果物は検証だけに使い、実行しない。
 set -uo pipefail
@@ -10,6 +11,8 @@ set -uo pipefail
 TSV="$OUT/candidates.tsv"
 [ -s "$TSV" ] || { echo "candidates.tsv が無い。先に collect.sh を実行する" >&2; exit 1; }
 REPORT="$OUT/check.md"
+i=2
+while [ -e "$REPORT" ]; do REPORT="$OUT/check-$i.md"; i=$((i+1)); done
 mkdir -p "$OUT/compare"
 case "$(uname -m)" in arm64) PLAT=darwin-arm64 ;; *) PLAT=darwin-amd64 ;; esac
 
@@ -113,8 +116,10 @@ pypi_provenance() {
 
 check_one() {
   local kind=$1 name=$2 cur=$3 cand=$4 pub=$5 h=$6 repo=$7 marks=$8 full=1
-  if [ -z "$FULL_ALL" ] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
-  echo "## $kind $name: $cur → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
+  local core=""
+  case "$kind" in brew-formula|brew-dep) [[ "$marks" == *第三者\ tap* ]] || core=1 ;; esac
+  if [ -z "$FULL_ALL" ] && [ -z "$core" ] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
+  echo "## $kind $name: ${cur:-（新規）} → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
   [ -z "$full" ] && echo "168 時間未満で現行版に脆弱性の印が無いので、現行版の advisory だけを見る"
 
   echo "### advisory"
@@ -149,8 +154,12 @@ check_one() {
     gh-ext-script|zeno) show_compare "$repo" "$cur" "$cand" "$name" ;;
     gh-ext-precompiled) show_compare "$repo" "$cur" "$cand" "$name" ;;
     brew-formula|brew-dep|brew-cask)
-      if echo "$marks" | grep -q 'revision だけ'; then
-        echo "revision だけの更新。tap の formula の直近の commit:"
+      if [[ "$marks" == *'revision だけ'* || "$marks" == *新しく入る* ]]; then
+        if [[ "$marks" == *新しく入る* ]]; then
+          echo "新しく入る依存。比べる版が無いのでコード確認不可。tap の formula の直近の commit:"
+        else
+          echo "revision だけの更新。tap の formula の直近の commit:"
+        fi
         local p tap
         p=$(awk -F'\t' -v n="$name" '$1==n{print $3" "$2}' "$OUT/brew/info.tsv")
         tap=${p#* }; p=${p%% *}
@@ -177,7 +186,7 @@ check_one() {
 {
   echo "# 侵害の事前確認（基準時刻 $(base_time)）"
   while IFS=$'\t' read -r -u 3 kind name cur cand pub h repo marks; do
-    cand=$(undash "$cand"); pub=$(undash "$pub"); h=$(undash "$h"); repo=$(undash "$repo"); marks=$(undash "$marks")
+    cur=$(undash "$cur"); cand=$(undash "$cand"); pub=$(undash "$pub"); h=$(undash "$h"); repo=$(undash "$repo"); marks=$(undash "$marks")
     [ -n "$cand" ] || continue
     want "$name" || continue
     echo
@@ -192,7 +201,7 @@ awk '
   /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC/{ a++ }
   /^  uses: /{ u++ }
   /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
-  /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い/{ w = w (w ? "; " : "") $0 }
+  /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い|コード確認不可/{ w = w (w ? "; " : "") $0 }
   END{ out() }
 ' "$REPORT"
 echo
