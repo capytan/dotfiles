@@ -2,6 +2,7 @@
 # 使い方: check.sh [--full] [<name> ...]
 # 報道の確認（WebSearch）と、差分を読んで判定するのは呼んだ側が行う。
 # 168 時間未満で現行版に脆弱性の印も無い候補は、見送りが決まるので 2-2 の advisory だけを見る。
+# homebrew/core の formula は経過時間で見送らないので、168 時間未満でも 2-3・2-4 を見る。
 # advisory を読んで現行版が影響を受けると分かった候補（修正版の例外）は、--full <name> で 2-3・2-4 も回す。
 # 落とした成果物は検証だけに使い、実行しない。
 set -uo pipefail
@@ -10,7 +11,10 @@ set -uo pipefail
 TSV="$OUT/candidates.tsv"
 [ -s "$TSV" ] || { echo "candidates.tsv が無い。先に collect.sh を実行する" >&2; exit 1; }
 REPORT="$OUT/check.md"
-mkdir -p "$OUT/compare"
+COMPARE="$OUT/compare"
+i=2
+while [ -e "$REPORT" ]; do REPORT="$OUT/check-$i.md"; COMPARE="$OUT/compare-$i"; i=$((i+1)); done
+mkdir -p "$COMPARE"
 case "$(uname -m)" in arm64) PLAT=darwin-arm64 ;; *) PLAT=darwin-amd64 ;; esac
 
 want() {
@@ -23,29 +27,116 @@ FULL_ALL=""
 if [ "${1:-}" = --full ]; then FULL_ALL=1; shift; fi
 NAMES=("$@")
 
+# 判定は「取得できた」と記録した候補だけを更新可にするので、取得できないこと（確認不可）と
+# 取得に失敗したこと（取得失敗）を分けて ADV・DIFF に残す。
+query_advisories() {
+  local out
+  if out=$(gh api "$1" --jq "$2" 2>&1); then
+    [ -z "$out" ] || head -10 <<< "$out"
+    [ -n "$ADV" ] || ADV=確認済み
+  else
+    echo "advisory が取れない: $(tail -1 <<< "$out")"
+    if [[ "$out" != *"HTTP 404"* ]]; then ADV=取得失敗; fi
+  fi
+}
+
 repo_advisories() {
-  gh api "repos/$1/security-advisories?per_page=10" \
-    --jq '.[] | "- \(.ghsa_id) \(.severity) \(.published_at[0:10]) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.patched_versions)")|join("; ")) — \(.summary)"' 2>&1 | head -10
+  query_advisories "repos/$1/security-advisories?per_page=10" \
+    '.[] | "- \(.ghsa_id) \(.severity) \(.published_at[0:10]) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.patched_versions)")|join("; ")) — \(.summary)"'
 }
 
 eco_advisories() {
-  gh api "advisories?ecosystem=$1&affects=$2&per_page=10" \
-    --jq '.[] | "- \(.ghsa_id) \(.severity) \(.type) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.first_patched_version // .patched_versions)")|join("; ")) — \(.summary)"' 2>&1 | head -10
+  query_advisories "advisories?ecosystem=$1&affects=$2&per_page=10" \
+    '.[] | "- \(.ghsa_id) \(.severity) \(.type) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.first_patched_version // .patched_versions)")|join("; ")) — \(.summary)"'
 }
 
+# brew vulns は入っているバージョンを調べるので、候補版まで分かるのは、今のバージョンが無いか upstream が同じときだけ。
+osv_advisories() {
+  local name=$1 marks=$2 json="$OUT/brew/vulns.json" out
+  grep -qxF "$name" "$OUT/brew/vulns.names" 2>/dev/null || return 0
+  out=$(jq -r --arg n "$name" '
+    if (.findings | type) != "array" or (.skipped_formulae | type) != "array" then error("findings か skipped_formulae が無い")
+    elif (.unscanned_formulae // {})[$n] == "resolution_error" then error("formula を解決できない")
+    elif (.skipped_formulae | index($n)) or ((.unscanned_formulae // {}) | has($n)) then "SKIPPED"
+    else (.findings[] | select(.formula==$n) | .vulnerabilities[] | "- OSV \(.id) fixed=\(.fixed_versions | join(",")) — \(.summary // "")"),
+      (if (.outdated_without_sbom // []) | index($n) then "SCANNED-CANDIDATE" else "SCANNED" end)
+    end' "$json" 2>&1) || out="$out"$'\n'FAILED
+  case "${out##*$'\n'}" in
+    SKIPPED) return 0 ;;
+    SCANNED|SCANNED-CANDIDATE) ;;
+    *) ADV=取得失敗; echo "OSV の取得に失敗している（$json）"; return 0 ;;
+  esac
+  [[ "$out" != *$'\n'* ]] || echo "${out%$'\n'*}"
+  [ -z "$ADV" ] || return 0
+  if [[ "$marks" == *新しく入る* || "$marks" == *'revision だけ'* || "${out##*$'\n'}" == SCANNED-CANDIDATE ]]; then
+    ADV="確認済み（OSV）"
+  else
+    ADV="確認済み（OSV、候補版は未確認）"
+  fi
+}
+
+# patch の片側（+ か -）で、今のバージョンを指す url・version・tag の行を数える。
+version_lines() {
+  grep -E "^[$1](  (url|version) | +tag: )" <<< "$3" | grep -cF -- "$2"
+}
+
+# 入っている版より後の変更を飛ばさないように、今のバージョンか revision を入れた commit に着くまで patch を出し、
+# 着いたときだけ差分を確認済みにする。
+revision_diff() {
+  local tap=$1 p=$2 cur=$3 rev=0 ver commits sha msg patch
+  ver=$cur
+  [[ "$cur" =~ ^(.*)_([0-9]+)$ ]] && ver=${BASH_REMATCH[1]} rev=${BASH_REMATCH[2]}
+  if ! commits=$(gh api "repos/$tap/commits?path=$p&per_page=10" --jq '.[] | "\(.sha) \(.commit.message|split("\n")[0])"' 2>&1); then
+    DIFF=取得失敗; echo "$commits"; return
+  fi
+  while read -r sha msg; do
+    [ -n "$sha" ] || continue
+    if ! patch=$(gh api "repos/$tap/commits/$sha" 2>&1 | jq -r --arg p "$p" '.files[] | select(.filename==$p) | .patch // empty'); then
+      DIFF=取得失敗; echo "patch が取れない（$sha）"; return
+    fi
+    [ -n "$patch" ] || break
+    echo "=== ${sha:0:8} $msg"
+    echo "$patch"
+    if [ "$rev" -gt 0 ]; then
+      grep -qE "^\+  revision $rev\$" <<< "$patch" && ! grep -qE "^-  revision $rev\$" <<< "$patch" && { DIFF=確認済み; return; }
+    elif [ "$(version_lines + "$ver" "$patch")" -gt 0 ] && [ "$(version_lines - "$ver" "$patch")" -eq 0 ]; then
+      DIFF=確認済み; return
+    fi
+  done <<< "$commits"
+  echo "今のバージョンか revision を入れた commit に着かない。コード確認不可"
+}
+
+# 戻り値 2 は、tag の有無を確かめられなかったことを示す。
 resolve_tag() {
-  local repo=$1 name=$2 v=$3 t
+  local repo=$1 name=$2 v=$3 t out
   for t in "v$v" "$v" "$name-$v" "$name@$v" "release-$(echo "$v" | tr . -)" "$name-v$v"; do
-    if gh api "repos/$repo/git/ref/tags/$t" --silent 2>/dev/null; then echo "$t"; return; fi
+    if out=$(gh api "repos/$repo/git/ref/tags/$t" --silent 2>&1); then echo "$t"; return 0; fi
+    [[ "$out" == *"HTTP 404"* ]] || return 2
   done
 }
 
+compare_versions() {
+  local repo=$1 name=$2 cur=$3 cand=$4 label=$5 ct nt rc=0
+  ct=$(resolve_tag "$repo" "$name" "$cur") || rc=$?
+  nt=$(resolve_tag "$repo" "$name" "$cand") || rc=$?
+  if [ "$rc" != 0 ]; then
+    DIFF=取得失敗
+    echo "tag を引けない（$repo の $cur・$cand）"
+  elif [ -n "$ct" ] && [ -n "$nt" ]; then
+    show_compare "$repo" "$ct" "$nt" "$label"
+  else
+    echo "tag が見つからない（$repo の $cur・$cand）。手で探すか、コード確認不可"
+  fi
+}
+
 show_compare() {
-  local repo=$1 cur=$2 new=$3 name=$4 f="$OUT/compare/$4.txt"
+  local repo=$1 cur=$2 new=$3 name=$4 f="$COMPARE/${4//\//_}.txt"
   if ! bash "$SCRIPTS/compare-risky.sh" "$repo" "$cur" "$new" > "$f" 2>&1; then
+    grep -q 'HTTP 404' "$f" || DIFF=取得失敗
     echo "compare が失敗（$cur...$new）: $(tail -1 "$f")"
     return
   fi
+  DIFF=確認済み
   local nfiles
   nfiles=$(awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" | grep -c .)
   echo "変更ファイル $nfiles 件$( [ "$nfiles" -ge 300 ] && echo '（上限の 300 件。危険箇所のみ確認になる）')。危険箇所に当たるファイル:"
@@ -113,10 +204,13 @@ pypi_provenance() {
 
 check_one() {
   local kind=$1 name=$2 cur=$3 cand=$4 pub=$5 h=$6 repo=$7 marks=$8 full=1
-  if [ -z "$FULL_ALL" ] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
-  echo "## $kind $name: $cur → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
+  local core=""
+  case "$kind" in brew-formula|brew-dep) [[ "$marks" == *第三者\ tap* ]] || core=1 ;; esac
+  if [ -z "$FULL_ALL" ] && [ -z "$core" ] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
+  echo "## $kind $name: ${cur:-（新規）} → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
   [ -z "$full" ] && echo "168 時間未満で現行版に脆弱性の印が無いので、現行版の advisory だけを見る"
 
+  ADV="" DIFF=""
   echo "### advisory"
   case "$repo" in
     pypi:*) eco_advisories pip "${repo#pypi:}" ;;
@@ -127,7 +221,11 @@ check_one() {
       case "$kind" in gh-ext-*) eco_advisories go "github.com/$repo" ;; esac ;;
     *) echo "upstream の repo が分からない（$repo）" ;;
   esac
-  [ -z "$full" ] && return
+  case "$kind" in brew-formula|brew-dep) osv_advisories "$name" "$marks" ;; esac
+  if [ -z "$full" ]; then
+    echo "確認の記録: advisory=${ADV:-確認不可} 差分=未実施"
+    return
+  fi
 
   echo "### 署名・checksum"
   case "$kind" in
@@ -135,7 +233,11 @@ check_one() {
     mise-self) attest_release_asset jdx/mise "v$cand" "mise-v$cand-macos-arm64.tar.gz" ;;
     mise-tool) echo "mise がインストール時に検証" ;;
     uv-tool) pypi_provenance "${repo#pypi:}" "$cand" ;;
-    brew-formula|brew-dep) echo "bottle attestation（手順 4 で HOMEBREW_VERIFY_ATTESTATIONS=1）" ;;
+    brew-formula|brew-dep)
+      if [ -z "$core" ]; then echo "formula の sha256 のみ（第三者 tap）"
+      elif grep -qxF "$name" "$OUT/brew/source-build.txt" 2>/dev/null; then echo "ソースからビルドするので attestation は検証されない（formula の sha256 のみ）"
+      else echo "bottle attestation（手順 4 の install で検証）"
+      fi ;;
     brew-cask) echo "cask の sha256 を brew が照合する" ;;
     gh-ext-precompiled)
       local plat=$PLAT; echo "$marks" | grep -q Rosetta && plat=darwin-amd64
@@ -149,35 +251,39 @@ check_one() {
     gh-ext-script|zeno) show_compare "$repo" "$cur" "$cand" "$name" ;;
     gh-ext-precompiled) show_compare "$repo" "$cur" "$cand" "$name" ;;
     brew-formula|brew-dep|brew-cask)
-      if echo "$marks" | grep -q 'revision だけ'; then
-        echo "revision だけの更新。tap の formula の直近の commit:"
+      if [[ "$marks" == *'revision だけ'* || "$marks" == *新しく入る* ]]; then
         local p tap
         p=$(awk -F'\t' -v n="$name" '$1==n{print $3" "$2}' "$OUT/brew/info.tsv")
         tap=${p#* }; p=${p%% *}
         case "$tap" in homebrew/core) tap=Homebrew/homebrew-core ;; homebrew/cask) tap=Homebrew/homebrew-cask ;; */*) tap="${tap%%/*}/homebrew-${tap#*/}" ;; esac
-        gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"'
+        if [[ "$marks" != *新しく入る* && "$kind" != brew-cask ]]; then
+          echo "revision だけの更新。tap の formula の差分:"
+          revision_diff "$tap" "$p" "$cur"
+        else
+          echo "比べる版が無いのでコード確認不可。tap の formula の直近の commit:"
+          local commits
+          commits=$(gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"' 2>&1) || DIFF=取得失敗
+          echo "$commits"
+        fi
       elif [[ "$repo" == */* ]] && [[ "$repo" != homebrew/* ]]; then
-        local ct nt
-        ct=$(resolve_tag "$repo" "$name" "${cur%%_*}"); nt=$(resolve_tag "$repo" "$name" "${cand%%_*}")
-        if [ -n "$ct" ] && [ -n "$nt" ]; then show_compare "$repo" "$ct" "$nt" "${name##*/}"; else echo "tag が見つからない（$repo の ${cur%%_*}・${cand%%_*}）。手で探すか、コード確認不可"; fi
+        compare_versions "$repo" "$name" "${cur%%_*}" "${cand%%_*}" "${name##*/}"
       else
         echo "upstream が GitHub に無い。コード確認不可（formula の差分だけ見るなら tap の commit を見る）"
       fi ;;
     *)
       if [[ "$repo" == */* ]]; then
-        local ct nt
-        ct=$(resolve_tag "$repo" "$name" "$cur"); nt=$(resolve_tag "$repo" "$name" "$cand")
-        if [ -n "$ct" ] && [ -n "$nt" ]; then show_compare "$repo" "$ct" "$nt" "$name"; else echo "tag が見つからない（$repo の $cur・$cand）。手で探して compare-risky.sh を呼ぶ"; fi
+        compare_versions "$repo" "$name" "$cur" "$cand" "$name"
       else
         echo "GitHub の repo が分からない（$repo）。upstream を探すか、コード確認不可"
       fi ;;
   esac
+  echo "確認の記録: advisory=${ADV:-確認不可} 差分=${DIFF:-確認不可}"
 }
 
 {
   echo "# 侵害の事前確認（基準時刻 $(base_time)）"
   while IFS=$'\t' read -r -u 3 kind name cur cand pub h repo marks; do
-    cand=$(undash "$cand"); pub=$(undash "$pub"); h=$(undash "$h"); repo=$(undash "$repo"); marks=$(undash "$marks")
+    cur=$(undash "$cur"); cand=$(undash "$cand"); pub=$(undash "$pub"); h=$(undash "$h"); repo=$(undash "$repo"); marks=$(undash "$marks")
     [ -n "$cand" ] || continue
     want "$name" || continue
     echo
@@ -187,12 +293,13 @@ check_one() {
 
 # 全候補だと千行を超えるので、表示は候補ごとの要約にし、全文は REPORT を Read で読む。
 awk '
-  function out() { if (h) print h " | advisory " a " 件" (u ? " | SHA 固定でない uses " u " 件" : "") (s ? " | " s : "") (w ? " | " w : "") }
-  /^## /{ out(); h=$0; a=0; u=0; s=""; w=""; next }
-  /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC/{ a++ }
+  function out() { if (h) print h " | advisory " a " 件" (u ? " | SHA 固定でない uses " u " 件" : "") (s ? " | " s : "") (w ? " | " w : "") " | " (r ? r : "確認の記録なし") }
+  /^## /{ out(); h=$0; a=0; u=0; s=""; w=""; r=""; next }
+  /^確認の記録: /{ sub(/^確認の記録: /, ""); r=$0 }
+  /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC|^- OSV /{ a++ }
   /^  uses: /{ u++ }
   /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
-  /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い/{ w = w (w ? "; " : "") $0 }
+  /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い|コード確認不可/{ w = w (w ? "; " : "") $0 }
   END{ out() }
 ' "$REPORT"
 echo

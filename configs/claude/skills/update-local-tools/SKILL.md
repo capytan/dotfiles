@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 
 ## 守ること
 
-- 公開から 168 時間未満の版は、修正版の例外（版の上げ方のルールの表）を除き見送る（以下「7 日ルール」）
+- 公開から 168 時間未満の版は、homebrew/core の formula と修正版の例外（版の上げ方のルールの表）を除き見送る（以下「7 日ルール」）
 - 記録は会話に表を出すだけで、ファイルには残さない
 - 特定ツール 1 つだけの更新を頼まれた場合も手順は同じ。対象をそのツールに絞って回す
 - 手順 1〜3 は読み取りだけ。承認の前に更新系コマンド（`uv self update`、`uv tool install/upgrade`、`mise self-update`、`mise use`、`mise upgrade`、`brew upgrade`、`gh extension install/upgrade`、拡張のディレクトリの `mv`、zeno.zsh の `git checkout`）を実行しない
@@ -34,14 +34,14 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 
 | 対象 | ルール |
 |---|---|
-| 見送り日数 | 公開時刻から今までの経過を時間単位で計算し、168 時間（7 日）未満の版は候補にしない。168 時間以上の版のうち最新を候補にする。日付の差で数えない（10-13 15:38Z 公開の版は 10-20 02:50Z の時点で 155 時間なので見送り） |
-| 修正版の例外 | 現行版に advisory があり、修正版が 168 時間未満なら、候補に残して表で目立たせ（印 `要判断`）、承認時に個別に決める |
-| 修正版の例外: homebrew/core の formula | 現行版に GitHub が review した advisory（GitHub Advisory Database の reviewed。`gh api 'advisories?type=reviewed&ecosystem=<eco>&affects=<name>'` か `cve_id=` で引き、`brew outdated --vulnerable` はきっかけに使うだけ）がある homebrew/core の formula（`brew info --json=v2` の `.tap` が `homebrew/core`）は、侵害の確認（advisory、報道、署名・attestation、差分）が通り、候補版で直っていると確かめられれば（advisory の `patched_versions` に候補版が入る）、修正版が 168 時間未満でも 168 時間を理由にした `要判断` にしない（メジャー跨ぎなどほかの印はそのまま）。upstream の repo が出しただけの advisory（unreviewed、repository security advisory）は maintainer が出せるので数えず、今までどおり `要判断`。確認不可（コード確認不可など）が残ったときも `要判断`。homebrew/core は review を通ってから bottle が作られ、attestation で検証される。brew は最新版しか入れられないので、advisory のある現行版を使い続けるより上げるほうが安全。advisory が無い formula には使わない（168 時間未満は見送り）。第三者 tap の formula と cask は上の `要判断` のまま |
+| 見送り日数 | 公開時刻から今までの経過を時間単位で計算し、168 時間（7 日）未満の版は候補にしない（homebrew/core の formula を除く）。168 時間以上の版のうち最新を候補にする。日付の差で数えない（10-13 15:38Z 公開の版は 10-20 02:50Z の時点で 155 時間なので見送り） |
+| 修正版の例外 | homebrew/core の formula 以外で、現行版に advisory があり、修正版が 168 時間未満なら、候補に残して表で目立たせ（印 `要判断`）、承認時に個別に決める |
+| homebrew/core の formula | 168 時間未満だけを理由に見送らない。巻き込み依存も同じ。brew は最新版しか入れられないので、見送ると更新の多い formula と依存が上がらないままになる。homebrew/core は review を通ってから bottle が作られ、attestation で検証される。代わりに advisory、報道、署名・attestation、差分の確認を必ず通し、表に経過時間を残す。homebrew/core かは `brew info --json=v2 <name>` の `.tap` で見る |
 | mise | メジャー内に留める。python・ruby は minor もメジャー扱いで patch のみ。0.x 系は先頭番号（`0`）だけをメジャーと見なし、minor も上げる |
 | mise の例外: gcloud | 版ごとにメジャー番号が上がる（`588.0.0` → `589.0.0`）ので、メジャー内のルールを外して最新まで上げる。7 日ルールと侵害確認はほかと同じにかける |
 | brew・uv tool・gh の拡張 | メジャー跨ぎは表で印（`メジャー跨ぎ`）を付け、既定は除外。承認時に選べるようにする。0.x の扱いは mise と同じ |
 | 候補の条件 | 候補は現在の版より新しいこと。7 日ルールで選んだ版が現在以下なら「候補なし」 |
-| cask・formula | brew は最新版しか入れられない。最新が 168 時間未満なら古い版に下げる手段はないので見送る（修正版の例外を除く） |
+| cask・第三者 tap の formula | brew は最新版しか入れられない。最新が 168 時間未満なら古い版に下げる手段はないので見送る（修正版の例外を除く） |
 | zeno.zsh | 公開時刻は GitHub の repository activity API（`GET /repos/{o}/{r}/activity`）の `timestamp`。main に push・PR の merge が届いた、GitHub 側の時刻で、作者が書き換えられる commit の日時は使わない。候補は 168 時間前の時点の main の先頭（その時刻以前で最新の activity の `after`）。168 時間前以前の activity が取れなければ公開時刻不明として見送る（update-nvim-plugins の「版の上げ方のルール」と同じ） |
 
 ## Execution Process
@@ -81,7 +81,7 @@ bash ~/.claude/skills/update-local-tools/scripts/collect.sh
 
 - `collect.sh` は基準時刻を決め、候補を `kind name cur cand published hours repo marks` の TSV にして表示する。経過時間は基準時刻からの時間（小数 1 桁）で、168 時間の判定は秒で比べてある。表の基準時刻と経過時間はこの出力を使う
 - 版の上げ方のルール（メジャー内、python・ruby は minor 内、0.x、gcloud、7 日ルール）で選んだ版が cand に入る。cand が `-` の行は候補なし
-- 印（marks）: `メジャー跨ぎ`、`メジャー跨ぎの X は対象外`、`壊れている`、`mise の Python`、`現行版に既知の脆弱性（OSV）`、`依存が 168 時間未満: …`（巻き込み依存が見送りなので親も見送り）、`revision だけ`、`第三者 tap`、`sha256 :no_check`、`Rosetta`、`種類が変わる`、`基準が 168 時間未満`、force push の疑い、`公開時刻不明`。意味と扱いは references と下の判定の表に従う
+- 印（marks）: `メジャー跨ぎ`、`メジャー跨ぎの X は対象外`、`壊れている`、`mise の Python`、`現行版に既知の脆弱性（OSV）`、`依存が 168 時間未満: …`（巻き込み依存が見送りなので親も見送り）、`revision だけ`、`第三者 tap`、`sha256 :no_check`、`Rosetta`、`種類が変わる`、`基準が 168 時間未満`、force push の疑い、`公開時刻不明`、`168 時間未満`（homebrew/core の formula。見送りの理由にしない）、`core の依存が 168 時間未満: …`（同じく理由にしない）、`新しく入る`（今は入っていない依存）、`依存のメジャー跨ぎ`（自分で入れていない依存。表に出すだけで、その依存の判定も親の判定も変えない）、`一緒に上がる: …`（親を上げると一緒に入る依存と dependents）。意味と扱いは references と下の判定の表に従う
 - 「失敗」の節に出た種類は、references の「手順 1」のコマンドを手で回して補う
 - uv 管理の Python の minor（以下 `<PYVER>`）は出力の先頭に出る（入っている uv 管理の安定版のうち最新の minor）。安定版が 1 つも無いとき、find が pre-release を返したとき、より新しい minor の安定版が出ているときは、使う minor を表に `Python の minor` の行として出し、承認を取ってから変える
 
@@ -98,7 +98,7 @@ script が見ているものは次のとおり（詳しくは references の「�
 
 ### 手順 2: 侵害の事前確認（候補ごと）
 
-2-1 と 2-2 は全候補で行う。2-1 で 168 時間未満と分かった候補は、2-2 で現行版に advisory がなければ見送りが決まるので、2-3・2-4 を省く。現行版に advisory があれば修正版の例外として 2-3・2-4 も行う（homebrew/core の formula は、通れば更新可）。
+2-1 と 2-2 は全候補で行う。2-1 で 168 時間未満と分かった候補（homebrew/core の formula を除く。巻き込み依存を含む）は、2-2 で現行版に advisory がなければ見送りが決まるので、2-3・2-4 を省く。現行版に advisory があれば修正版の例外として 2-3・2-4 も行う。
 
 2-1 は `collect.sh` の出力で済んでいる。2-2 の advisory、2-3、2-4 は次の 1 回でまとめて取る。
 
@@ -106,9 +106,10 @@ script が見ているものは次のとおり（詳しくは references の「�
 bash ~/.claude/skills/update-local-tools/scripts/check.sh
 ```
 
-- 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md` に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は `check.md` を Read で読む。compare の全文は `$OUT/compare/<名前>.txt` に残る
-- 168 時間未満で印の無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
-- script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、reviewed か（homebrew/core の例外）、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
+- 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md`（2 回目からは `check-2.md`、`check-3.md`。前の結果は残る）に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は最後に表示される「全文」のファイルを Read で読む。compare の全文は `$OUT/compare/<名前>.txt`（2 回目からは `compare-2/`、`compare-3/`）に残る
+- 要約の行の末尾に `advisory=… 差分=…` が出る。値は `確認済み`（advisory は `確認済み（OSV）` と `確認済み（OSV、候補版は未確認）` もある。後者は入っているバージョンだけを OSV で調べた結果）、`確認不可`（引き先が無い）、`取得失敗`（rate limit などで引けなかった）、`未実施`（`差分=未実施` の候補を見送りから外すときは `check.sh --full <名前>` で取る）。この行が無い候補は `確認の記録なし` と出る
+- homebrew/core の formula 以外で、168 時間未満かつ脆弱性の印が無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
+- script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
 - 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの判定が要るため）
 
 #### 2-1. 公開日
@@ -134,7 +135,7 @@ gh api 'repos/<o>/<r>/security-advisories?per_page=10' --jq '.[] | "\(.ghsa_id) 
 gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghsa_id) \(.severity) \(.summary)"'
 ```
 
-- 現在の版・候補の版がそれぞれ `vulnerable_version_range` に入るかを見る。現行版が影響を受けるなら修正版の例外ルールを適用する
+- 現在の版・候補の版がそれぞれ `vulnerable_version_range` に入るかを見る。現行版が影響を受けるなら修正版の例外ルールを適用する（homebrew/core の formula は経過時間で見送らないので要らない）
 - ecosystem は uv tool が `pip`、mise の npm backend が `npm`、Go で書かれた gh の拡張が `go`
 - WebSearch で `<tool> <version> compromised OR malicious OR "supply chain"` を調べる。出典が 1 つしかない主張や、版の合わない記事は「未確認」として表の注記に書く
 
@@ -147,7 +148,7 @@ gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghs
 | mise ツール | mise がインストール時に検証（aqua・github backend の attestation/slsa/cosign/minisign、`node.verify`）。表には「mise が検証」 |
 | uv 管理の Python のビルド | リリースの asset の digest で GitHub attestation を引く（`uv.md` のコマンド）。1 件以上あれば「attestation あり」 |
 | uv tool | PyPI の provenance を `curl -s -H 'Accept: application/vnd.pypi.integrity.v1+json' https://pypi.org/integrity/<name>/<version>/<file>/provenance` で取る。404 なら「provenance なし（PyPI の hash のみ）」 |
-| brew formula | 手順 4 で `HOMEBREW_VERIFY_ATTESTATIONS=1` を付ける（homebrew/core と対応 tap の bottle）。それ以外の tap は「formula の sha256 のみ」 |
+| brew formula | homebrew/core の bottle は install 時に attestation が検証される（手順 4 で `HOMEBREW_VERIFY_ATTESTATIONS=1` を付ける）。ソースからビルドする formula と第三者 tap は「formula の sha256 のみ」 |
 | brew cask | cask に書かれた sha256 を brew が照合する。`sha256 :no_check` の cask は表で目立たせる |
 | gh の拡張（precompiled） | 一時ディレクトリに asset を落として `gh attestation verify <file> --repo <o>/<r>`。無ければ「署名なし（checksum 一致）」と書き、checksums のファイルと API の `digest` に合うかを見る。手順は `gh-extension.md` |
 | zeno.zsh、gh の拡張（script） | 署名は無い。表には「署名なし（commit で固定）」 |
@@ -177,11 +178,38 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 
 | 判定 | 条件 |
 |---|---|
-| 更新可 | 168 時間以上、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される。署名の無い物は checksum が合うか commit で固定できればよい）、危険箇所に異常なし。homebrew/core の formula で現行版に GitHub が review した advisory があり、候補版で直っていると確かめられたときは、168 時間未満でも、ほかの条件が通れば更新可（修正版の例外。メジャー跨ぎなどの印は残る） |
-| 見送り | 168 時間未満（上の homebrew/core の formula の例外を除く）、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
-| 要判断 | 修正版の例外（GitHub が review した advisory で直った homebrew/core の formula を除く。review されていない advisory、確認不可が残った formula は含む）、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`） |
+| 更新可 | 168 時間以上（homebrew/core の formula は、巻き込み依存を含めて経過時間を問わない）、要約に `advisory=確認済み` と `差分=確認済み` がある（確認不可の扱いは下の 2 つの表）、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される。署名の無い物は checksum が合うか commit で固定できればよい）、危険箇所に異常なし |
+| 見送り | 168 時間未満（homebrew/core の formula（巻き込み依存を含む）と、修正版の例外を除く）、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
+| 要判断 | 修正版の例外、下の表で要判断になるもの、168 時間未満で差分を確認できない自分で入れた homebrew/core の formula、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`） |
 
-巻き込み依存が「見送り」なら、その親も「見送り」にする。同じように、uv 管理の Python のビルドが「見送り」なら、それを使う uv tool の行も「見送り（Python のビルドが 168 時間未満）」にし、168 時間を超える時刻を書く。例外で上げる homebrew/core の formula の巻き込み依存が advisory 無しで 168 時間未満なら、依存が見送りになり親も見送りになる。
+複数の行に当てはまる候補は、見送り、要判断、更新可の順で先のものにする。
+
+一緒に上がるもの（親の印 `一緒に上がる` に並ぶ依存と dependents）が「要判断」か「見送り」なら、親も同じ判定にし、判定の列にその名前を書く。個別には選べず、親と一緒に入るためである。表に出すだけで親の判定を変えないのは、自分で入れていない homebrew/core の依存の `advisory=確認済み（OSV、候補版は未確認）` と `advisory=確認不可`、`依存のメジャー跨ぎ` の印。自分で入れた別の formula のメジャー跨ぎは親にも伝える。
+
+同じように、uv 管理の Python のビルドが「見送り」なら、それを使う uv tool の行も「見送り（Python のビルドが 168 時間未満）」にし、168 時間を超える時刻を書く。homebrew/core の依存が 168 時間未満というだけでは、依存も親も見送りにしない。
+
+`取得失敗` と `確認の記録なし` の候補は更新可にしない。rate limit と認証エラーはエラー処理の表に従って止める。ほかの失敗は `check.sh <名前>` でやり直し（OSV の取得の失敗は `brew-collect.sh` と `collect.sh` からやり直す）、それでも失敗すれば要判断にする（取得の失敗を理由に見送りにはしない）。
+
+advisory を確認できない（`advisory=確認不可`。GitHub の repo が無く、OSV でも調べられない）ときは次のとおり。
+
+| 対象 | 判定 |
+|---|---|
+| 自分で入れていない homebrew/core の依存（dependents を含む） | 経過時間に関係なく、ほかの条件が通れば更新可。依存も親も止めない。表の advisory 列に「確認不可」と書き、表の下に、名前と「advisory は未確認」を書く |
+| 上以外で 168 時間未満（自分で入れた formula など） | 要判断。表の advisory 列に「確認不可」と書く |
+| 上以外で 168 時間以上 | ほかの条件が通れば更新可。表の下に書く |
+
+自分で入れていない homebrew/core の依存が `advisory=確認済み（OSV、候補版は未確認）` でも、それだけでは更新も親も止めない。表の下に、名前と「候補のバージョンの脆弱性は未確認」を書く。自分で入れた formula は差分で判定し（`差分=確認済み` ならほかの条件で決め、確認不可なら下の表に従う）、同じく表の下に書く。
+
+差分を確認できない（upstream が GitHub に無い、tag が見つからない、compare が失敗、新しく入る依存で比べる版が無い）ときは次のとおり。
+
+| 対象 | 判定 |
+|---|---|
+| homebrew/core の巻き込み依存 | ほかの条件が通れば更新可。差分を理由に親の判定は変えない。表の下に、名前、版、経過時間、確認できない理由を書く |
+| 自分で入れた homebrew/core の formula | 168 時間未満なら要判断。168 時間以上ならほかの条件が通れば更新可とし、同じく表の下に書く |
+| cask | 要判断（168 時間未満は見送り） |
+| 上のどれでもないもの（第三者 tap の formula、uv tool、mise のツールなど） | 168 時間以上でほかの条件が通れば更新可。表の下に書く |
+
+`差分=確認不可` でも、手で `compare-risky.sh` を通して差分を読めた候補は確認済みとして扱い、表のコード確認の列に「手で確認」と書く。
 
 ### 手順 3: 表を示して承認を得る
 
@@ -195,8 +223,11 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 - zeno.zsh と script の gh の拡張の行は、現在 → 候補を commit の短い sha で書く
 - uv 管理の Python の行は、ツール名に `cpython-<PYVER>.<patch>+<tag>`、コード確認に「対象外（CPython のビルド）」と書く
 - 候補なしのツールは載せない。見送りは理由を判定の列に書く
+- 新しく入る依存は、現在の列に「新規」と書く
+- 差分を確認できなかった依存と formula は、表の下にまとめて書く
 - 表のあとに AskUserQuestion で承認を取る。最初の質問の選択肢は「更新可だけ実行」「更新可と要判断を選んで実行」「やめる」
 - 「要判断を選んで実行」なら、要判断の項目を multiSelect で選ばせる。選択肢が 1 つだけの問いを作らないよう、AskUserQuestion の上限（1 問に選択肢 2〜4 個、1 回に 4 問）の中で項目を問いに均等に分け、4 問を超える分は次の呼び出しで聞く（全体で 1 件なら、変えるか既定のままかの 2 択にする）
+  - 親の選択肢の label には、一緒に上がるもののうち要判断の名前も書く。親を選ぶと、個別に選ばなくても一緒に上がる
   - 選択肢の label には、選んだときに起きることを書く（`node: 24.1.0 に上げる`、`ruff: 入れ直す` など）。選ばなかった項目が既定（上げない、入れ直さない）になる向きにそろえる
 
 ### 手順 4: 承認分だけ更新する

@@ -18,7 +18,9 @@ HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --vulnerable <自分で入れた outdate
 - formula・cask の名前を変数で渡すときは、SKILL.md の「Execution Process」の zsh の単語分割の注意に従う
 - `--vulnerable` は名前を付けずに呼ぶと、走査できない formula が 1 つでもあると `Error: Incomplete vulnerability scan for: ...` で止まる。候補の名前を渡す。候補自体が走査できなければ表の advisory 列に「OSV 走査不可」と書く
 - `brew list --installed-on-request` は tap の formula を短い名前（`supabase`）で返し、`brew outdated` は完全名（`supabase/tap/supabase`）で返すので突き合わせに使わない。上の `brew info --json=v2` の `full_name` で突き合わせる
-- 巻き込まれる依存は dry-run で洗い出す。対象に挙げていないパッケージが出たら、それが巻き込み依存
+- 巻き込まれる依存は dry-run で洗い出す。対象に挙げていないパッケージが出たら、それが巻き込み依存。`Would upgrade N dependencies` は上がる依存、`Would install N dependencies` は新しく入る依存、`Would upgrade N dependents` は対象に依存していて一緒に上がる formula で、どれも表に出して手順 2 で確かめる
+- `brew-collect.sh` は、dry-run が失敗したとき、知らない `==>` の見出しがあるとき、見出しの件数だけ依存を読めないときは exit 1 で止まる。Homebrew の出力が変わっていたら、dotfiles の worktree で script を直す
+- upstream が GitHub に無い formula の advisory は `brew vulns --json <名前 ...>` で引く。`skipped_formulae` に入ったものは OSV でも調べられない
 
 ```bash
 HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --dry-run --formula <自分で入れた outdated formula ...>
@@ -30,13 +32,19 @@ HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --dry-run --formula <自分で入れた o
 gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' --jq '.[0] | "\(.commit.committer.date) \(.commit.message|split("\n")[0])"'
 ```
 
-## 手順 2-2: 修正版の例外
+## 手順 2: homebrew/core の formula
 
-- 候補が homebrew/core の formula かは `brew info --json=v2 <name>` の `.tap`（`homebrew/core`）で見る
-- 例外のきっかけにするのは、GitHub が review した advisory（GitHub Advisory Database の reviewed）だけ。`brew outdated --vulnerable`（OSV）の結果は GHSA や CVE の ID を控えて、`gh api 'advisories?type=reviewed&ecosystem=<eco>&affects=<upstream の名前>'` か `cve_id=` で reviewed かを確かめる。tap の repo（`Homebrew/homebrew-core`）では引かない。`OSV 走査不可` のとき、reviewed でないとき、upstream の repo の advisory だけのときは例外に入れず「要判断」
-- 候補版で直っているかは、その advisory の `patched_versions` に候補版が入るかで見る
-- 168 時間未満でも更新可にしてよいのは、上を満たす homebrew/core の formula だけ。それでも 2-3・2-4 の確認が通ることが条件で、確認不可（upstream のコードが見られないなど）が残れば「要判断」。メジャー跨ぎなど、168 時間以外の印は残る。第三者 tap の formula と cask は修正版の例外のまま「要判断」。最終の判定は SKILL.md の表に従う
+168 時間未満でも手順 2-2〜2-4 を行い、判定は SKILL.md の表に従う。第三者 tap の formula と cask には 7 日ルールと修正版の例外をそのまま使う。
 
-## 手順 2-4: revision だけの更新
+## 手順 2-4: upstream の repo
 
-- brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る
+`collect.sh` は formula の url と homepage から GitHub の repo を取り、PyPI の sdist なら PyPI の `project_urls` も見る。それでも repo が空の候補は、次の順で探す。
+
+1. `brew info --json=v2 <name>` の `.homepage` のページと、upstream の公式ドキュメントでソースの repo を確かめる
+2. 見つかったら tag を確かめて `bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <今の tag> <候補の tag>` を呼ぶ
+3. 公式の場所から GitHub の repo にたどれないときは「コード確認不可」と書く。名前が似ているだけの repo は使わない
+
+## 手順 2-4: revision だけの更新と新しく入る依存
+
+- brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る。`check.sh` は、入っているバージョンか revision を入れた commit（revision 0 なら `url` を今のバージョンに変えた commit、N なら `revision N` を足した commit）までの patch を `check.md` に出す。10 件で着かなければ「コード確認不可」
+- 新しく入る依存は比べる版が無いので、advisory、報道、署名と tap の formula の直近の commit を見て「コード確認不可」と書く
