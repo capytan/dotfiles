@@ -11,9 +11,10 @@ set -uo pipefail
 TSV="$OUT/candidates.tsv"
 [ -s "$TSV" ] || { echo "candidates.tsv が無い。先に collect.sh を実行する" >&2; exit 1; }
 REPORT="$OUT/check.md"
+COMPARE="$OUT/compare"
 i=2
-while [ -e "$REPORT" ]; do REPORT="$OUT/check-$i.md"; i=$((i+1)); done
-mkdir -p "$OUT/compare"
+while [ -e "$REPORT" ]; do REPORT="$OUT/check-$i.md"; COMPARE="$OUT/compare-$i"; i=$((i+1)); done
+mkdir -p "$COMPARE"
 case "$(uname -m)" in arm64) PLAT=darwin-arm64 ;; *) PLAT=darwin-amd64 ;; esac
 
 want() {
@@ -26,29 +27,68 @@ FULL_ALL=""
 if [ "${1:-}" = --full ]; then FULL_ALL=1; shift; fi
 NAMES=("$@")
 
+# 判定は「取得できた」と記録した候補だけを更新可にするので、取得できないこと（確認不可）と
+# 取得に失敗したこと（取得失敗）を分けて ADV・DIFF に残す。
+query_advisories() {
+  local out
+  if out=$(gh api "$1" --jq "$2" 2>&1); then
+    [ -z "$out" ] || head -10 <<< "$out"
+    [ -n "$ADV" ] || ADV=確認済み
+  else
+    echo "advisory が取れない: $(tail -1 <<< "$out")"
+    if [[ "$out" != *"HTTP 404"* ]]; then ADV=取得失敗; fi
+  fi
+}
+
 repo_advisories() {
-  gh api "repos/$1/security-advisories?per_page=10" \
-    --jq '.[] | "- \(.ghsa_id) \(.severity) \(.published_at[0:10]) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.patched_versions)")|join("; ")) — \(.summary)"' 2>&1 | head -10
+  query_advisories "repos/$1/security-advisories?per_page=10" \
+    '.[] | "- \(.ghsa_id) \(.severity) \(.published_at[0:10]) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.patched_versions)")|join("; ")) — \(.summary)"'
 }
 
 eco_advisories() {
-  gh api "advisories?ecosystem=$1&affects=$2&per_page=10" \
-    --jq '.[] | "- \(.ghsa_id) \(.severity) \(.type) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.first_patched_version // .patched_versions)")|join("; ")) — \(.summary)"' 2>&1 | head -10
+  query_advisories "advisories?ecosystem=$1&affects=$2&per_page=10" \
+    '.[] | "- \(.ghsa_id) \(.severity) \(.type) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.first_patched_version // .patched_versions)")|join("; ")) — \(.summary)"'
 }
 
+osv_advisories() {
+  local name=$1 json="$OUT/brew/vulns.json"
+  grep -qxF "$name" "$OUT/brew/vulns.names" 2>/dev/null || return 0
+  jq -e --arg n "$name" '(.skipped_formulae | index($n) | not) and ((.unscanned_formulae // {}) | has($n) | not)' "$json" >/dev/null 2>&1 || return 0
+  jq -r --arg n "$name" '.findings[] | select(.formula==$n) | .vulnerabilities[] | "- OSV \(.id) fixed=\(.fixed_versions | join(",")) — \(.summary // "")"' "$json"
+  [ -n "$ADV" ] || ADV="確認済み（OSV）"
+}
+
+# 戻り値 2 は、tag の有無を確かめられなかったことを示す。
 resolve_tag() {
-  local repo=$1 name=$2 v=$3 t
+  local repo=$1 name=$2 v=$3 t out
   for t in "v$v" "$v" "$name-$v" "$name@$v" "release-$(echo "$v" | tr . -)" "$name-v$v"; do
-    if gh api "repos/$repo/git/ref/tags/$t" --silent 2>/dev/null; then echo "$t"; return; fi
+    if out=$(gh api "repos/$repo/git/ref/tags/$t" --silent 2>&1); then echo "$t"; return 0; fi
+    [[ "$out" == *"HTTP 404"* ]] || return 2
   done
 }
 
+compare_versions() {
+  local repo=$1 name=$2 cur=$3 cand=$4 label=$5 ct nt rc=0
+  ct=$(resolve_tag "$repo" "$name" "$cur") || rc=$?
+  nt=$(resolve_tag "$repo" "$name" "$cand") || rc=$?
+  if [ "$rc" != 0 ]; then
+    DIFF=取得失敗
+    echo "tag を引けない（$repo の $cur・$cand）"
+  elif [ -n "$ct" ] && [ -n "$nt" ]; then
+    show_compare "$repo" "$ct" "$nt" "$label"
+  else
+    echo "tag が見つからない（$repo の $cur・$cand）。手で探すか、コード確認不可"
+  fi
+}
+
 show_compare() {
-  local repo=$1 cur=$2 new=$3 name=$4 f="$OUT/compare/$4.txt"
+  local repo=$1 cur=$2 new=$3 name=$4 f="$COMPARE/$4.txt"
   if ! bash "$SCRIPTS/compare-risky.sh" "$repo" "$cur" "$new" > "$f" 2>&1; then
+    grep -q 'HTTP 404' "$f" || DIFF=取得失敗
     echo "compare が失敗（$cur...$new）: $(tail -1 "$f")"
     return
   fi
+  DIFF=確認済み
   local nfiles
   nfiles=$(awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" | grep -c .)
   echo "変更ファイル $nfiles 件$( [ "$nfiles" -ge 300 ] && echo '（上限の 300 件。危険箇所のみ確認になる）')。危険箇所に当たるファイル:"
@@ -122,6 +162,7 @@ check_one() {
   echo "## $kind $name: ${cur:-（新規）} → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
   [ -z "$full" ] && echo "168 時間未満で現行版に脆弱性の印が無いので、現行版の advisory だけを見る"
 
+  ADV="" DIFF=""
   echo "### advisory"
   case "$repo" in
     pypi:*) eco_advisories pip "${repo#pypi:}" ;;
@@ -132,7 +173,11 @@ check_one() {
       case "$kind" in gh-ext-*) eco_advisories go "github.com/$repo" ;; esac ;;
     *) echo "upstream の repo が分からない（$repo）" ;;
   esac
-  [ -z "$full" ] && return
+  case "$kind" in brew-formula|brew-dep) osv_advisories "$name" ;; esac
+  if [ -z "$full" ]; then
+    echo "確認の記録: advisory=${ADV:-確認不可} 差分=未実施"
+    return
+  fi
 
   echo "### 署名・checksum"
   case "$kind" in
@@ -140,7 +185,11 @@ check_one() {
     mise-self) attest_release_asset jdx/mise "v$cand" "mise-v$cand-macos-arm64.tar.gz" ;;
     mise-tool) echo "mise がインストール時に検証" ;;
     uv-tool) pypi_provenance "${repo#pypi:}" "$cand" ;;
-    brew-formula|brew-dep) echo "bottle attestation（手順 4 で HOMEBREW_VERIFY_ATTESTATIONS=1）" ;;
+    brew-formula|brew-dep)
+      if [ -z "$core" ]; then echo "formula の sha256 のみ（第三者 tap）"
+      elif grep -qxF "$name" "$OUT/brew/source-build.txt" 2>/dev/null; then echo "ソースからビルドするので attestation は検証されない（formula の sha256 のみ）"
+      else echo "bottle attestation（手順 4 の install で検証）"
+      fi ;;
     brew-cask) echo "cask の sha256 を brew が照合する" ;;
     gh-ext-precompiled)
       local plat=$PLAT; echo "$marks" | grep -q Rosetta && plat=darwin-amd64
@@ -164,23 +213,26 @@ check_one() {
         p=$(awk -F'\t' -v n="$name" '$1==n{print $3" "$2}' "$OUT/brew/info.tsv")
         tap=${p#* }; p=${p%% *}
         case "$tap" in homebrew/core) tap=Homebrew/homebrew-core ;; homebrew/cask) tap=Homebrew/homebrew-cask ;; */*) tap="${tap%%/*}/homebrew-${tap#*/}" ;; esac
-        gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"'
+        local commits
+        if commits=$(gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"' 2>&1); then
+          if [[ "$marks" != *新しく入る* ]]; then DIFF=確認済み; fi
+        else
+          DIFF=取得失敗
+        fi
+        echo "$commits"
       elif [[ "$repo" == */* ]] && [[ "$repo" != homebrew/* ]]; then
-        local ct nt
-        ct=$(resolve_tag "$repo" "$name" "${cur%%_*}"); nt=$(resolve_tag "$repo" "$name" "${cand%%_*}")
-        if [ -n "$ct" ] && [ -n "$nt" ]; then show_compare "$repo" "$ct" "$nt" "${name##*/}"; else echo "tag が見つからない（$repo の ${cur%%_*}・${cand%%_*}）。手で探すか、コード確認不可"; fi
+        compare_versions "$repo" "$name" "${cur%%_*}" "${cand%%_*}" "${name##*/}"
       else
         echo "upstream が GitHub に無い。コード確認不可（formula の差分だけ見るなら tap の commit を見る）"
       fi ;;
     *)
       if [[ "$repo" == */* ]]; then
-        local ct nt
-        ct=$(resolve_tag "$repo" "$name" "$cur"); nt=$(resolve_tag "$repo" "$name" "$cand")
-        if [ -n "$ct" ] && [ -n "$nt" ]; then show_compare "$repo" "$ct" "$nt" "$name"; else echo "tag が見つからない（$repo の $cur・$cand）。手で探して compare-risky.sh を呼ぶ"; fi
+        compare_versions "$repo" "$name" "$cur" "$cand" "$name"
       else
         echo "GitHub の repo が分からない（$repo）。upstream を探すか、コード確認不可"
       fi ;;
   esac
+  echo "確認の記録: advisory=${ADV:-確認不可} 差分=${DIFF:-確認不可}"
 }
 
 {
@@ -196,9 +248,10 @@ check_one() {
 
 # 全候補だと千行を超えるので、表示は候補ごとの要約にし、全文は REPORT を Read で読む。
 awk '
-  function out() { if (h) print h " | advisory " a " 件" (u ? " | SHA 固定でない uses " u " 件" : "") (s ? " | " s : "") (w ? " | " w : "") }
-  /^## /{ out(); h=$0; a=0; u=0; s=""; w=""; next }
-  /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC/{ a++ }
+  function out() { if (h) print h " | advisory " a " 件" (u ? " | SHA 固定でない uses " u " 件" : "") (s ? " | " s : "") (w ? " | " w : "") " | " (r ? r : "確認の記録なし") }
+  /^## /{ out(); h=$0; a=0; u=0; s=""; w=""; r=""; next }
+  /^確認の記録: /{ sub(/^確認の記録: /, ""); r=$0 }
+  /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC|^- OSV /{ a++ }
   /^  uses: /{ u++ }
   /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
   /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い|コード確認不可/{ w = w (w ? "; " : "") $0 }

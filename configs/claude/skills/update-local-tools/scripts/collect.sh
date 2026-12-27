@@ -147,7 +147,9 @@ collect_mise_tools() {
 pypi_repo() {
   local file=${1##*/}
   curl -sf "https://pypi.org/pypi/${file%-*}/json" |
-    jq -r '.info | (.project_urls // {} | to_entries | sort_by(.key | test("source|repo|code"; "i") | not) | .[].value), .home_page // empty' |
+    jq -r '.info | (.project_urls // {} | to_entries
+      | map(select(.key | test("^(source( code)?|repository|repo|code|github|home ?page|home|issues?|(bug )?tracker|bug reports?|changelog)$"; "i")))
+      | sort_by(.key | test("^(source|repo|code|github)"; "i") | not) | .[].value), .home_page // empty' |
     sed -nE 's#^https?://(www\.)?github\.com/([^/]+/[^/#?]+).*#\2#p' | grep -v '^sponsors/' | sed -E 's/\.git$//' | head -1
 }
 
@@ -161,7 +163,7 @@ tap_repo() {
 
 collect_brew() {
   local d="$OUT/brew"
-  if [ ! -s "$d/outdated.json" ]; then err "brew: brew-collect.sh の出力が無い（brew の行は出さない）"; return; fi
+  if [ ! -e "$d/done" ]; then err "brew: brew-collect.sh が最後まで終わっていない（brew の行は出さない。brew-collect.sh のエラーを直してやり直す）"; return; fi
   local name tap path ver url home sha pub kind cur up marks
   : > "$d/rows.tsv"
   while IFS=$'\t' read -r -u 3 name tap path ver url home sha; do
@@ -170,7 +172,12 @@ collect_brew() {
     elif grep -qxF "$name" "$d/onreq.txt"; then kind=brew-formula
     else kind=brew-dep; fi
     # info の版は revision（_1）を含まないので、cur と候補の版は outdated の値を使う。
-    IFS=$'\t' read -r cur ver <<< "$(jq -r --arg n "$name" --arg s "${name##*/}" '(.formulae + .casks)[] | select(.name==$n or .name==$s) | [(.installed_versions | join(",")), .current_version] | @tsv' "$d/outdated.json" | head -1)"
+    local entry
+    entry=$(jq -c --arg n "$name" --arg s "${name##*/}" 'first((.formulae + .casks)[] | select(.name==$n or .name==$s))' "$d/outdated.json")
+    ver=$(jq -r '.current_version // empty' <<< "$entry")
+    # 複数のバージョンが入っていると tag を引けないので、dry-run が上げる元として出したもの、無ければ一番新しいものにする。
+    cur=$(awk -F'\t' -v n="$name" '$2==n && $3!="-"{print $3; exit}' "$d/deps.tsv")
+    [ -n "$cur" ] || cur=$(jq -r '.installed_versions[]?' <<< "$entry" | sort -V | tail -1)
     up=$(printf '%s\n%s\n' "$url" "$home" | sed -nE 's#.*github\.com/([^/]+/[^/#?]+).*#\1#p' | sed -E 's/\.git$//' | head -1)
     marks=""
     [ "$tap" = homebrew/core ] || [ "$kind" = brew-cask ] || marks="第三者 tap"
@@ -183,8 +190,8 @@ collect_brew() {
     fi
     grep -qxF "${name##*/}" "$d/vulnerable.txt" 2>/dev/null && marks="${marks:+$marks;}現行版に既知の脆弱性（OSV）"
     [ "$sha" = "sha256=no_check" ] && marks="${marks:+$marks;}sha256 :no_check"
-    if [ "$kind" != brew-dep ] && [ "$(major_prefix "$name" "${cur%%_*}")" != "$(major_prefix "$name" "${ver%%_*}")" ]; then
-      marks="${marks:+$marks;}メジャー跨ぎ"
+    if [ -n "$cur" ] && [ "$(major_prefix "$name" "${cur%%_*}")" != "$(major_prefix "$name" "${ver%%_*}")" ]; then
+      if [ "$kind" = brew-dep ]; then marks="${marks:+$marks;}依存のメジャー跨ぎ"; else marks="${marks:+$marks;}メジャー跨ぎ"; fi
     fi
     [ "${cur%_*}" = "${ver%_*}" ] && marks="${marks:+$marks;}revision だけ"
     if [ -z "$pub" ]; then marks="${marks:+$marks;}公開時刻不明"
