@@ -75,10 +75,17 @@ osv_advisories() {
   fi
 }
 
-# installed より後の revision を足した commit まで patch を出せたときだけ、差分を確認済みにする。
+# patch の片側（+ か -）で、今のバージョンを指す url・version・tag の行を数える。
+version_lines() {
+  grep -E "^[$1](  (url|version) | +tag: )" <<< "$3" | grep -cF -- "$2"
+}
+
+# 入っている版より後の変更を飛ばさないように、今のバージョンか revision を入れた commit に着くまで patch を出し、
+# 着いたときだけ差分を確認済みにする。
 revision_diff() {
-  local tap=$1 p=$2 cur=$3 rev=0 commits sha msg patch
-  [[ "$cur" =~ _([0-9]+)$ ]] && rev=${BASH_REMATCH[1]}
+  local tap=$1 p=$2 cur=$3 rev=0 ver commits sha msg patch
+  ver=$cur
+  [[ "$cur" =~ ^(.*)_([0-9]+)$ ]] && ver=${BASH_REMATCH[1]} rev=${BASH_REMATCH[2]}
   if ! commits=$(gh api "repos/$tap/commits?path=$p&per_page=10" --jq '.[] | "\(.sha) \(.commit.message|split("\n")[0])"' 2>&1); then
     DIFF=取得失敗; echo "$commits"; return
   fi
@@ -90,12 +97,13 @@ revision_diff() {
     [ -n "$patch" ] || break
     echo "=== ${sha:0:8} $msg"
     echo "$patch"
-    if { [ "$rev" -gt 0 ] && grep -qE "^-[[:space:]]+revision $rev\$" <<< "$patch"; } ||
-      { [ "$rev" -eq 0 ] && grep -qE '^\+[[:space:]]+revision ' <<< "$patch" && ! grep -qE '^-[[:space:]]+revision ' <<< "$patch"; }; then
+    if [ "$rev" -gt 0 ]; then
+      grep -qE "^\+  revision $rev\$" <<< "$patch" && ! grep -qE "^-  revision $rev\$" <<< "$patch" && { DIFF=確認済み; return; }
+    elif [ "$(version_lines + "$ver" "$patch")" -gt 0 ] && [ "$(version_lines - "$ver" "$patch")" -eq 0 ]; then
       DIFF=確認済み; return
     fi
   done <<< "$commits"
-  echo "入っている版より後の revision の差分をそろえられない。コード確認不可"
+  echo "今のバージョンか revision を入れた commit に着かない。コード確認不可"
 }
 
 # 戻り値 2 は、tag の有無を確かめられなかったことを示す。
