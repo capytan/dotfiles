@@ -200,7 +200,7 @@ collect_brew() {
     row "$kind" "$name" "$cur" "$ver" "$pub" "$( [ -n "$pub" ] && hours_since "$pub")" "$up" "$marks" >> "$d/rows.tsv"
   done 3< "$d/info.tsv"
   # 親に付ける印。homebrew/core の依存の新しさは見送りの理由にしないので、第三者 tap と公開時刻不明の依存と分ける。
-  local young core_young dm
+  local young core_young dm together
   while IFS=$'\t' read -r -u 3 kind name cur ver pub h up marks; do
     marks=$(undash "$marks"); pub=$(undash "$pub"); h=$(undash "$h"); up=$(undash "$up"); cur=$(undash "$cur")
     if [ "$kind" = brew-formula ]; then
@@ -214,6 +214,8 @@ collect_brew() {
       done < <(awk -F'\t' -v p="$name" '$1==p{print $2}' "$d/deps.tsv")
       [ -n "$young" ] && marks="${marks:+$marks;}依存が 168 時間未満: $young"
       [ -n "$core_young" ] && marks="${marks:+$marks;}core の依存が 168 時間未満: $core_young"
+      together=$(awk -F'\t' -v p="$name" '$1==p{print $2}' "$d/deps.tsv" | paste -sd, -)
+      [ -n "$together" ] && marks="${marks:+$marks;}一緒に上がる: $together"
     fi
     row "$kind" "$name" "$cur" "$ver" "$pub" "$h" "$up" "$marks"
   done 3< "$d/rows.tsv"

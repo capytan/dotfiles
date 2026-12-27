@@ -18,8 +18,8 @@ HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --vulnerable <自分で入れた outdate
 - formula・cask の名前を変数で渡すときは、SKILL.md の「Execution Process」の zsh の単語分割の注意に従う
 - `--vulnerable` は名前を付けずに呼ぶと、走査できない formula が 1 つでもあると `Error: Incomplete vulnerability scan for: ...` で止まる。候補の名前を渡す。候補自体が走査できなければ表の advisory 列に「OSV 走査不可」と書く
 - `brew list --installed-on-request` は tap の formula を短い名前（`supabase`）で返し、`brew outdated` は完全名（`supabase/tap/supabase`）で返すので突き合わせに使わない。上の `brew info --json=v2` の `full_name` で突き合わせる
-- 巻き込まれる依存は dry-run で洗い出す。対象に挙げていないパッケージが出たら、それが巻き込み依存。`Would upgrade N dependencies` は上がる依存、`Would install N dependencies` は新しく入る依存で、両方を表に出して手順 2 で確かめる
-- `brew-collect.sh` は、dry-run が失敗したとき、知らない `==> Would` の見出しがあるとき、見出しの件数だけ依存を読めないときは exit 1 で止まる。Homebrew の出力が変わっていたら、dotfiles の worktree で script を直す
+- 巻き込まれる依存は dry-run で洗い出す。対象に挙げていないパッケージが出たら、それが巻き込み依存。`Would upgrade N dependencies` は上がる依存、`Would install N dependencies` は新しく入る依存、`Would upgrade N dependents` は対象に依存していて一緒に上がる formula で、どれも表に出して手順 2 で確かめる
+- `brew-collect.sh` は、dry-run が失敗したとき、知らない `==>` の見出しがあるとき、見出しの件数だけ依存を読めないときは exit 1 で止まる。Homebrew の出力が変わっていたら、dotfiles の worktree で script を直す
 - upstream が GitHub に無い formula の advisory は `brew vulns --json <名前 ...>` で引く。`skipped_formulae` に入ったものは OSV でも調べられない
 
 ```bash
@@ -46,5 +46,5 @@ gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' 
 
 ## 手順 2-4: revision だけの更新と新しく入る依存
 
-- brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る
+- brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る。`check.sh` は、入っている版より後の revision を足した commit までの patch を `check.md` に出す
 - 新しく入る依存は比べる版が無いので、advisory、報道、署名と tap の formula の直近の commit を見て「コード確認不可」と書く

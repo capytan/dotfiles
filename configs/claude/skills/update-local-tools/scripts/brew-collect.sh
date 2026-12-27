@@ -37,7 +37,7 @@ if [ ${#onreq_outdated[@]} -gt 0 ]; then
   brew outdated --vulnerable "${onreq_outdated[@]}" > "$d/vulnerable.txt" 2> "$d/vulnerable.err" || true
 fi
 
-# 列: 親 依存 今 候補（今が「-」の依存は新しく入る）
+# 列: 親 依存 今 候補（今が「-」の依存は新しく入る）。依存には、親を上げると一緒に上がる dependents も入る。
 : > "$d/deps.tsv"
 : > "$d/source-build.txt"
 for f in "${onreq_outdated[@]}"; do
@@ -45,14 +45,14 @@ for f in "${onreq_outdated[@]}"; do
     echo "brew upgrade --dry-run --formula $f が失敗: $(tail -3 "$d/dryrun.err")" >&2
     exit 1
   fi
-  # 依存が表から抜けたまま親と一緒に入らないように、読めない見出しと、見出しの件数に足りない行は失敗にする。
+  # 依存が表から抜けたまま親と一緒に入らないように、知らない見出しと、見出しの件数に足りない行は失敗にする。
   awk -v p="$f" -v src="$d/source-build.txt" '
     function short() { if (want > 0) bad = "見出しの件数だけ行を読めない: " head }
     /^==>/ {
       short(); want = 0; head = $0
-      if ($0 ~ /^==> Would (upgrade|install) [0-9]+ dependenc(y|ies)( for [^ ]+)?:/) { kind = "dep"; want = $4 }
+      if ($0 ~ /^==> Would (upgrade|install) [0-9]+ (dependenc(y|ies)|dependents?)( |:|$)/) { kind = "dep"; want = $4 }
       else if ($0 ~ /^==> [0-9]+ homebrew\/core formulae? that would build from source/) { kind = "src"; want = $2 }
-      else if ($0 ~ /^==> Would / && $0 !~ /outdated packages?|[0-9]+ dependents?|[0-9]+ formulae?|brew cleanup/) bad = "知らない見出し: " $0
+      else if ($0 !~ /^==> (Would upgrade [0-9]+ (requested )?outdated packages?|Would (install|upgrade|reinstall) [0-9]+ formulae?:|Would (run )?`brew cleanup`|Would autoremove |This operation |[0-9]+ (Deprecated or disabled|Pinned) |Not upgrading |Downloading |Fetching |Checking for dependents|No .*broken dependents)/) bad = "知らない見出し: " $0
       next
     }
     want > 0 && kind == "src" && NF == 1 { print $1 >> src; want--; next }
@@ -61,6 +61,10 @@ for f in "${onreq_outdated[@]}"; do
     END { short(); if (bad) { print "dry-run の出力を読めない（" p "）: " bad > "/dev/stderr"; exit 1 } }
   ' <<< "$plan" >> "$d/deps.tsv"
 done
+
+# 依存の dependents は、件数の節とまとめの節の両方に同じ行が出る。
+awk '!seen[$0]++' "$d/deps.tsv" > "$d/deps.tmp"
+mv "$d/deps.tmp" "$d/deps.tsv"
 
 # 新しく入る依存は outdated に出ないので、info.tsv に足して公開時刻と確認の対象にする。
 new_deps=()
@@ -84,6 +88,7 @@ while IFS= read -r n; do names+=("$n"); done < <(awk -F'\t' 'NF==6{print $1}' "$
 if [ ${#names[@]} -gt 0 ]; then
   printf '%s\n' "${names[@]}" > "$d/vulns.names"
   brew vulns --json "${names[@]}" > "$d/vulns.json" 2> "$d/vulns.err" || true
+  jq -e '.findings' "$d/vulns.json" >/dev/null 2>&1 || echo "OSV の取得に失敗（check.sh が advisory=取得失敗 にする）: $(tail -1 "$d/vulns.err")" >&2
 fi
 touch "$d/done"
 

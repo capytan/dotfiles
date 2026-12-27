@@ -50,12 +50,51 @@ eco_advisories() {
     '.[] | "- \(.ghsa_id) \(.severity) \(.type) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.first_patched_version // .patched_versions)")|join("; ")) — \(.summary)"'
 }
 
+# brew vulns は入っているバージョンを調べるので、候補版まで分かるのは、今のバージョンが無いか upstream が同じときだけ。
 osv_advisories() {
-  local name=$1 json="$OUT/brew/vulns.json"
+  local name=$1 marks=$2 json="$OUT/brew/vulns.json" out
   grep -qxF "$name" "$OUT/brew/vulns.names" 2>/dev/null || return 0
-  jq -e --arg n "$name" '(.skipped_formulae | index($n) | not) and ((.unscanned_formulae // {}) | has($n) | not)' "$json" >/dev/null 2>&1 || return 0
-  jq -r --arg n "$name" '.findings[] | select(.formula==$n) | .vulnerabilities[] | "- OSV \(.id) fixed=\(.fixed_versions | join(",")) — \(.summary // "")"' "$json"
-  [ -n "$ADV" ] || ADV="確認済み（OSV）"
+  out=$(jq -r --arg n "$name" '
+    if (.findings | type) != "array" or (.skipped_formulae | type) != "array" then error("findings か skipped_formulae が無い")
+    elif (.skipped_formulae | index($n)) or ((.unscanned_formulae // {}) | has($n)) then "SKIPPED"
+    else (.findings[] | select(.formula==$n) | .vulnerabilities[] | "- OSV \(.id) fixed=\(.fixed_versions | join(",")) — \(.summary // "")"),
+      (if (.outdated_without_sbom // []) | index($n) then "SCANNED-CANDIDATE" else "SCANNED" end)
+    end' "$json" 2>&1) || out="$out"$'\n'FAILED
+  case "${out##*$'\n'}" in
+    SKIPPED) return 0 ;;
+    SCANNED|SCANNED-CANDIDATE) ;;
+    *) ADV=取得失敗; echo "OSV の取得に失敗している（$json）"; return 0 ;;
+  esac
+  [[ "$out" != *$'\n'* ]] || echo "${out%$'\n'*}"
+  [ -z "$ADV" ] || return 0
+  if [[ "$marks" == *新しく入る* || "$marks" == *'revision だけ'* || "${out##*$'\n'}" == SCANNED-CANDIDATE ]]; then
+    ADV="確認済み（OSV）"
+  else
+    ADV="確認済み（OSV、候補版は未確認）"
+  fi
+}
+
+# installed より後の revision を足した commit まで patch を出せたときだけ、差分を確認済みにする。
+revision_diff() {
+  local tap=$1 p=$2 cur=$3 rev=0 commits sha msg patch
+  [[ "$cur" =~ _([0-9]+)$ ]] && rev=${BASH_REMATCH[1]}
+  if ! commits=$(gh api "repos/$tap/commits?path=$p&per_page=10" --jq '.[] | "\(.sha) \(.commit.message|split("\n")[0])"' 2>&1); then
+    DIFF=取得失敗; echo "$commits"; return
+  fi
+  while read -r sha msg; do
+    [ -n "$sha" ] || continue
+    if ! patch=$(gh api "repos/$tap/commits/$sha" 2>&1 | jq -r --arg p "$p" '.files[] | select(.filename==$p) | .patch // empty'); then
+      DIFF=取得失敗; echo "patch が取れない（$sha）"; return
+    fi
+    [ -n "$patch" ] || break
+    echo "=== ${sha:0:8} $msg"
+    echo "$patch"
+    if { [ "$rev" -gt 0 ] && grep -qE "^-[[:space:]]+revision $rev\$" <<< "$patch"; } ||
+      { [ "$rev" -eq 0 ] && grep -qE '^\+[[:space:]]+revision ' <<< "$patch" && ! grep -qE '^-[[:space:]]+revision ' <<< "$patch"; }; then
+      DIFF=確認済み; return
+    fi
+  done <<< "$commits"
+  echo "入っている版より後の revision の差分をそろえられない。コード確認不可"
 }
 
 # 戻り値 2 は、tag の有無を確かめられなかったことを示す。
@@ -82,7 +121,7 @@ compare_versions() {
 }
 
 show_compare() {
-  local repo=$1 cur=$2 new=$3 name=$4 f="$COMPARE/$4.txt"
+  local repo=$1 cur=$2 new=$3 name=$4 f="$COMPARE/${4//\//_}.txt"
   if ! bash "$SCRIPTS/compare-risky.sh" "$repo" "$cur" "$new" > "$f" 2>&1; then
     grep -q 'HTTP 404' "$f" || DIFF=取得失敗
     echo "compare が失敗（$cur...$new）: $(tail -1 "$f")"
@@ -173,7 +212,7 @@ check_one() {
       case "$kind" in gh-ext-*) eco_advisories go "github.com/$repo" ;; esac ;;
     *) echo "upstream の repo が分からない（$repo）" ;;
   esac
-  case "$kind" in brew-formula|brew-dep) osv_advisories "$name" ;; esac
+  case "$kind" in brew-formula|brew-dep) osv_advisories "$name" "$marks" ;; esac
   if [ -z "$full" ]; then
     echo "確認の記録: advisory=${ADV:-確認不可} 差分=未実施"
     return
@@ -204,22 +243,19 @@ check_one() {
     gh-ext-precompiled) show_compare "$repo" "$cur" "$cand" "$name" ;;
     brew-formula|brew-dep|brew-cask)
       if [[ "$marks" == *'revision だけ'* || "$marks" == *新しく入る* ]]; then
-        if [[ "$marks" == *新しく入る* ]]; then
-          echo "新しく入る依存。比べる版が無いのでコード確認不可。tap の formula の直近の commit:"
-        else
-          echo "revision だけの更新。tap の formula の直近の commit:"
-        fi
         local p tap
         p=$(awk -F'\t' -v n="$name" '$1==n{print $3" "$2}' "$OUT/brew/info.tsv")
         tap=${p#* }; p=${p%% *}
         case "$tap" in homebrew/core) tap=Homebrew/homebrew-core ;; homebrew/cask) tap=Homebrew/homebrew-cask ;; */*) tap="${tap%%/*}/homebrew-${tap#*/}" ;; esac
-        local commits
-        if commits=$(gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"' 2>&1); then
-          if [[ "$marks" != *新しく入る* ]]; then DIFF=確認済み; fi
+        if [[ "$marks" != *新しく入る* && "$kind" != brew-cask ]]; then
+          echo "revision だけの更新。tap の formula の差分:"
+          revision_diff "$tap" "$p" "$cur"
         else
-          DIFF=取得失敗
+          echo "比べる版が無いのでコード確認不可。tap の formula の直近の commit:"
+          local commits
+          commits=$(gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"' 2>&1) || DIFF=取得失敗
+          echo "$commits"
         fi
-        echo "$commits"
       elif [[ "$repo" == */* ]] && [[ "$repo" != homebrew/* ]]; then
         compare_versions "$repo" "$name" "${cur%%_*}" "${cand%%_*}" "${name##*/}"
       else
