@@ -55,9 +55,10 @@ aggregate_with_python() {
 import json
 import os
 import glob
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 
 today_local = datetime.now().date()
+midnight = datetime.combine(today_local, time.min).timestamp()
 total_tokens = 0
 
 def parse_ts(ts):
@@ -73,6 +74,9 @@ def parse_ts(ts):
 pattern = os.path.expanduser("~/.claude/projects/**/*.jsonl")
 for filepath in glob.glob(pattern, recursive=True):
     try:
+        # 追記すると mtime が進むので、今日の 0 時より前のファイルに今日の record は無い
+        if os.path.getmtime(filepath) < midnight:
+            continue
         with open(filepath, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
