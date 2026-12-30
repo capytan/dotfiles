@@ -9,6 +9,9 @@
 
 set -euo pipefail
 
+# hook は safe-chain を通らないので、mise の shim（python3、node）経由でも何も取得させない
+export MISE_AUTO_INSTALL=false MISE_OFFLINE=1
+
 . "$(dirname "$0")/lib-hook-common.sh"
 
 CACHE_FILE="${HOME}/.cache/claude-usage.txt"
@@ -19,11 +22,13 @@ mkdir -p "$(dirname "$CACHE_FILE")"
 # 現行 ccusage の出力は {daily: [{period, totalTokens, ...}], totals: {...}}
 # period はローカル日付なので `date +%Y-%m-%d` と直接比較できる。
 aggregate_with_ccusage() {
-    command -v npx >/dev/null 2>&1 || return 1
     [ -n "$JQ_BIN" ] || return 1
 
-    local output
-    output=$(npx --yes ccusage@latest daily --json 2>/dev/null) || return 1
+    # shim や mise x は未インストールのツールを自動で入れるため使わず、/ で global の固定バージョンだけを引く
+    cd / || return 1
+    local ccusage_bin output
+    ccusage_bin=$(mise which ccusage 2>/dev/null) || return 1
+    output=$("$ccusage_bin" daily --json --offline 2>/dev/null) || return 1
     [ -z "$output" ] && return 1
 
     local today
