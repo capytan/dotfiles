@@ -65,6 +65,7 @@ from datetime import datetime, time, timezone
 today_local = datetime.now().date()
 midnight = datetime.combine(today_local, time.min).timestamp()
 total_tokens = 0
+tokens_by_message = {}
 
 def parse_ts(ts):
     if not ts:
@@ -104,14 +105,23 @@ for filepath in glob.glob(pattern, recursive=True):
                     usage = record.get("usage")
                 if not isinstance(usage, dict):
                     continue
-                total_tokens += usage.get("input_tokens", 0) or 0
-                total_tokens += usage.get("output_tokens", 0) or 0
-                total_tokens += usage.get("cache_read_input_tokens", 0) or 0
-                total_tokens += usage.get("cache_creation_input_tokens", 0) or 0
+                tokens = (
+                    (usage.get("input_tokens", 0) or 0)
+                    + (usage.get("output_tokens", 0) or 0)
+                    + (usage.get("cache_read_input_tokens", 0) or 0)
+                    + (usage.get("cache_creation_input_tokens", 0) or 0)
+                )
+                message_id = message.get("id") if isinstance(message, dict) else None
+                if not message_id:
+                    total_tokens += tokens
+                    continue
+                # 1 つの応答が複数行に記録される。ccusage と値がそろうよう、同じ組は最大の 1 件だけ数える
+                key = (message_id, record.get("requestId"))
+                tokens_by_message[key] = max(tokens, tokens_by_message.get(key, 0))
     except (IOError, OSError):
         continue
 
-print(total_tokens)
+print(total_tokens + sum(tokens_by_message.values()))
 PYEOF
 }
 

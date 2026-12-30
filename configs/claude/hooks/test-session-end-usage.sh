@@ -8,20 +8,45 @@ TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/hook-test.XXXXXX")
 export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 
+REAL_PYTHON=$(python3 -c 'import sys; print(sys.executable)')
+# 呼び出し元の環境に同じ変数があると、hook が export していなくても通る
+unset MISE_AUTO_INSTALL MISE_OFFLINE
+
 export HOME="$TMPDIR/home"
 mkdir -p "$HOME/.claude/projects/p" "$TMPDIR/bin"
 
 record() {
   printf '{"timestamp":"%s","message":{"usage":{"input_tokens":%d}}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1"
 }
-record 1500 >"$HOME/.claude/projects/p/today.jsonl"
+# reply <message.id> <requestId> <tokens>: 空の ID は省く
+reply() {
+  printf '{"timestamp":"%s",%s"message":{%s"usage":{"input_tokens":%d}}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "${2:+\"requestId\":\"$2\",}" "${1:+\"id\":\"$1\",}" "$3"
+}
+{
+  record 1500
+  reply m1 r1 1000
+  reply m1 r1 5000
+  reply m1 r1 1000
+  reply m2 '' 2000
+  reply m2 '' 2000
+  reply '' r3 10000
+  reply '' r3 10000
+} >"$HOME/.claude/projects/p/today.jsonl"
 # mtime が古いファイルは中身を読まないことを、今日の timestamp を入れて確かめる
 record 9000000 >"$HOME/.claude/projects/p/old.jsonl"
 touch -t 202001010000 "$HOME/.claude/projects/p/old.jsonl"
 
+# 自動取得を止める環境変数が無いまま呼ばれたらマーカーを残す
+cat >"$TMPDIR/bin/guard" <<STUB
+[ "\$MISE_AUTO_INSTALL,\$MISE_OFFLINE" = false,1 ] || touch "$TMPDIR/fetched"
+STUB
+printf '#!/bin/sh\n. "%s"\nexec "%s" "$@"\n' "$TMPDIR/bin/guard" "$REAL_PYTHON" >"$TMPDIR/bin/python3"
+
 # PATH の mise を差し替える。CCUSAGE が空なら未インストールと同じく失敗する
 cat >"$TMPDIR/bin/mise" <<'STUB'
 #!/bin/sh
+. "$(dirname "$0")/guard"
 [ "$*" = "which ccusage" ] && [ -n "$CCUSAGE" ] && echo "$CCUSAGE"
 STUB
 cat >"$TMPDIR/bin/ccusage-stub" <<STUB
@@ -50,7 +75,7 @@ check() {
 }
 
 check '2.0M tok' "$TMPDIR/bin/ccusage-stub"
-check '1K tok' ''
+check '28K tok' ''
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
