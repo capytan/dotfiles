@@ -14,6 +14,7 @@ gitleaks = "8.30.1"
 gcloud = "596.0.1"
 azure-cli = { version = "2.94.1", dependency_prereleases = "allow", with = ["pip"], minimum_release_age = "7d" }
 bun = "1.5.0"
+"npm:ccusage" = { version = "20.1.4", minimum_release_age = "7d" }
 "aqua:auth0/auth0-cli" = "1.41.0"
 
 [settings]

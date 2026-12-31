@@ -59,3 +59,8 @@ jobs:
         env:
           HOOK_BASH: ${{ matrix.hook_bash }}
         run: bash configs/claude/hooks/test-pretooluse-added-comments.sh
+
+      - name: Run session end usage hook tests
+        env:
+          HOOK_BASH: ${{ matrix.hook_bash }}
+        run: bash configs/claude/hooks/test-session-end-usage.sh

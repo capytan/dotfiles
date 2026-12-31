@@ -9,6 +9,9 @@
 
 set -euo pipefail
 
+# hook は safe-chain を通らないので、mise の shim（python3、node）経由でも何も取得させない
+export MISE_AUTO_INSTALL=false MISE_OFFLINE=1
+
 . "$(dirname "$0")/lib-hook-common.sh"
 
 CACHE_FILE="${HOME}/.cache/claude-usage.txt"
@@ -19,11 +22,13 @@ mkdir -p "$(dirname "$CACHE_FILE")"
 # 現行 ccusage の出力は {daily: [{period, totalTokens, ...}], totals: {...}}
 # period はローカル日付なので `date +%Y-%m-%d` と直接比較できる。
 aggregate_with_ccusage() {
-    command -v npx >/dev/null 2>&1 || return 1
     [ -n "$JQ_BIN" ] || return 1
 
-    local output
-    output=$(npx --yes ccusage@latest daily --json 2>/dev/null) || return 1
+    # shim や mise x は未インストールのツールを自動で入れるため使わず、/ で global の固定バージョンだけを引く
+    cd / || return 1
+    local ccusage_bin output
+    ccusage_bin=$(mise which ccusage 2>/dev/null) || return 1
+    output=$("$ccusage_bin" daily --json --offline 2>/dev/null) || return 1
     [ -z "$output" ] && return 1
 
     local today
@@ -55,10 +60,12 @@ aggregate_with_python() {
 import json
 import os
 import glob
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 
 today_local = datetime.now().date()
+midnight = datetime.combine(today_local, time.min).timestamp()
 total_tokens = 0
+tokens_by_message = {}
 
 def parse_ts(ts):
     if not ts:
@@ -73,6 +80,9 @@ def parse_ts(ts):
 pattern = os.path.expanduser("~/.claude/projects/**/*.jsonl")
 for filepath in glob.glob(pattern, recursive=True):
     try:
+        # 追記すると mtime が進むので、今日の 0 時より前のファイルに今日の record は無い
+        if os.path.getmtime(filepath) < midnight:
+            continue
         with open(filepath, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -95,14 +105,23 @@ for filepath in glob.glob(pattern, recursive=True):
                     usage = record.get("usage")
                 if not isinstance(usage, dict):
                     continue
-                total_tokens += usage.get("input_tokens", 0) or 0
-                total_tokens += usage.get("output_tokens", 0) or 0
-                total_tokens += usage.get("cache_read_input_tokens", 0) or 0
-                total_tokens += usage.get("cache_creation_input_tokens", 0) or 0
+                tokens = (
+                    (usage.get("input_tokens", 0) or 0)
+                    + (usage.get("output_tokens", 0) or 0)
+                    + (usage.get("cache_read_input_tokens", 0) or 0)
+                    + (usage.get("cache_creation_input_tokens", 0) or 0)
+                )
+                message_id = message.get("id") if isinstance(message, dict) else None
+                if not message_id:
+                    total_tokens += tokens
+                    continue
+                # 1 つの応答が複数行に記録される。ccusage と値がそろうよう、同じ組は最大の 1 件だけ数える
+                key = (message_id, record.get("requestId"))
+                tokens_by_message[key] = max(tokens, tokens_by_message.get(key, 0))
     except (IOError, OSError):
         continue
 
-print(total_tokens)
+print(total_tokens + sum(tokens_by_message.values()))
 PYEOF
 }
 
