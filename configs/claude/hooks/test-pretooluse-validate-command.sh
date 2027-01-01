@@ -339,6 +339,8 @@ ask|file-only|token|
 ask|file-only|key|
 ask|file-only|password|
 ask|file-only|secret|
+ask|root-only|*.key|
+ask|root-only|.dev.vars*|
 ask|source|rb|
 ask|source|go|
 ask|source|py|
@@ -367,18 +369,38 @@ Edit(~/dotfiles/configs/claude/skills/update-local-tools/scripts/**)
 TABLE
 )
 
-# file_globs <kind> <name> -> settings.json に並ぶべき Read()/Edit() の中身 (1 行 1 件)
+# file_globs <kind> <name> <tool> -> settings.json に並ぶべき Read()/Edit() の中身 (1 行 1 件)
+# Linux の sandbox の denyRead は //**/ のパターンを対象にしないので、鍵と証明書の Read() には相対パターンも置く
 file_globs() {
   case "$1" in
-    key) printf '%s\n' "//**/$2*" "~/.ssh/$2*" ;;
+    key)
+      printf '%s\n' "//**/$2*" "~/.ssh/$2*"
+      [ "$3" != Read ] || printf '%s\n' "$2*"
+      ;;
     # Read() の deny は sandbox にも反映されるので、pem を //**/ にすると /etc/ssl の証明書が読めなくなる
-    ext) case "$2" in pem) printf '%s\n' "**/*.$2" "~/ghq/**/*.$2" "~/dev/**/*.$2" ;; *) printf '%s\n' "//**/*.$2" ;; esac ;;
+    ext)
+      case "$2" in
+        pem) printf '%s\n' "**/*.$2" "~/ghq/**/*.$2" "~/dev/**/*.$2" ;;
+        tfvars) printf '%s\n' "//**/*.$2" ;;
+        *)
+          printf '%s\n' "//**/*.$2"
+          [ "$3" != Read ] || printf '%s\n' "**/*.$2"
+          ;;
+      esac
+      ;;
+    root-only) printf '%s\n' "//**/$2" ;;
     dotenv) printf '%s\n' "//**/$2*" ;;
     dir) printf '%s\n' "//**/$2/**" ;;
     home-dir) printf '%s\n' "~/$2/**" ;;
     home-file) printf '%s\n' "~/$2" ;;
-    # token と key は `!` で除外するので相対パターンにする (`!` は `//` のパターンに適用されない)
-    file-only) case "$2" in token | key) printf '%s\n' "**/*$2*" ;; *) printf '%s\n' "//**/*$2*" ;; esac ;;
+    # token と key は `!` で除外するので相対パターンにする (`!` は `//` のパターンに適用されない)。
+    # password と secret を //**/ にすると、その名前のディレクトリの下が全部 ask になる
+    file-only)
+      case "$2" in
+        token | key) printf '%s\n' "**/*$2*" ;;
+        *) printf '%s\n' "**/*$2*" "~/ghq/**/*$2*" "~/dev/**/*$2*" ;;
+      esac
+      ;;
     source) printf '%s\n' "!**/*.$2" ;;
     *) printf 'unknown kind: %s\n' "$1" >&2; return 1 ;;
   esac
@@ -391,7 +413,7 @@ expected_file_rules() {
     while IFS='|' read -r tier kind name tokens; do
       [ "$tier" = "$1" ] || continue
       for tool in Read Edit; do
-        file_globs "$kind" "$name" | while IFS= read -r g; do
+        file_globs "$kind" "$name" "$tool" | while IFS= read -r g; do
           printf '%s(%s)\n' "$tool" "$g"
         done
       done
@@ -497,7 +519,7 @@ while IFS='|' read -r tier kind name tokens; do
       # validator は拾わない (Bash では false positive 過多)
       check allow "cat notes/api_$name.txt"
       ;;
-    source) ;;
+    source | root-only) ;;
     *)
       fail=$((fail + 1))
       printf 'FAIL  unknown kind: %s\n' "$kind"
