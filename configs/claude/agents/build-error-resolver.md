@@ -34,7 +34,7 @@ Architecture changes belong to `architect`, new features to `planner`, failing t
 
 ## Quick Recovery
 
-Use each toolchain's own clean command. Do **not** reach for recursive force-delete — a PreToolUse validator denies it, and the denial is not something to route around with an equivalent command.
+Use each toolchain's own clean command. Do **not** reach for recursive force-delete — it is stopped for approval, and the stop is not something to route around with an equivalent command.
 
 ```bash
 # Toolchains with a real project-scoped clean command
