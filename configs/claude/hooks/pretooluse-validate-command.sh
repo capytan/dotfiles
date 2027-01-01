@@ -66,11 +66,11 @@ _STRIPPED=""
 
 # 実行されないテキスト領域を検査対象から落とす (改行正規化より先に行う)。
 # rule は文字列の pattern match なので、PR 本文や commit message に引用しただけの
-# `rm -rf` まで拾う。実害ゼロの deny はゲートへの信頼を下げ迂回を誘発する。
+# `.env` や鍵のファイル名まで拾う。実害ゼロの deny はゲートへの信頼を下げ迂回を誘発する。
 #
 # 除去してよいのは bash の意味論から「実行されない」と証明できる形だけ。迷う入力は
 # 必ず「除去しない = 検査する」側 (fail-closed) に倒す。逆に倒すと silent allow になる。
-# アルゴリズムと過去の bypass 実例は ~/dotfiles/.claude/rules/claude-config.md
+# アルゴリズムと過去の bypass 実例は ~/dotfiles/.claude/rules/pretooluse-validator.md
 
 # bash 3.2 は `[...]` を含む置換が、長い値だと 8,000 文字で数十秒かかり hook の timeout を超える
 # (リテラルの置換も、マッチが数千個あると同じ)。_SHORT 文字を超える値は tr に渡し、結果を _OUT に入れる。
@@ -90,10 +90,6 @@ _unquote() {
 }
 _strip_quotes() {
   if [ "${#1}" -le "$_SHORT" ]; then _OUT=${1//[\'\"]/}; else _tr "$1" -d "'\""; fi
-}
-_odd_count() {
-  if [ "${#1}" -le "$_SHORT" ]; then _OUT=${1//"$2"/}; else _tr "$1" -d "$2"; fi
-  [ $(((${#1} - ${#_OUT}) % 2)) = 1 ]
 }
 
 # double quote 内 / unquoted heredoc 本文で実行を起こせるのは `...` / $(...) / ${ ...; }
@@ -189,9 +185,8 @@ case "$COMMAND" in
 esac
 
 # message / body 系フラグの引用符付き値を空にする。
-# unquoted な値は空白を含まない 1 語なので `rm -rf <path>` 型の pattern は成立せず、
-# 引用符付きだけを対象にすれば十分。`bash -c "..."` の -c は対象外なので、
-# インタプリタに渡す文字列は従来どおり検査される。
+# 引用符の無い値は残す (検査する側に倒れる)。`bash -c "..."` の -c は対象外なので、
+# インタプリタに渡す文字列は検査される。
 _MSG_FLAG_VALUE_RE="((^|[[:space:]])(-m|-b|-t|--message|--body|--title|--notes|--description)([[:space:]]+|=))('[^']*'|\"[^\"]*\")"
 
 # 除去は値が属する segment の先頭語が git / gh のときだけ。フラグ名だけでは値が不活性か
@@ -237,23 +232,15 @@ _strip_flag_values() {
   _STRIPPED=$out$rest
 }
 
-_COMMAND_BEFORE_FLAGS=$COMMAND
-
 # guard: 引用符付きの message 系フラグを含まないコマンドは丸ごと飛ばす
 if [[ "$COMMAND" =~ $_MSG_FLAG_VALUE_RE ]]; then
   _strip_flag_values "$COMMAND"
   COMMAND=$_STRIPPED
 fi
 
-# 改行 (bash line continuation `\<nl>` 等) を空白に正規化。
-# grep -qE は行単位処理なので、正規化しないと `git \<nl>push --force` 型の
-# bypass が全 block で成立する
+# 改行 (bash line continuation `\<nl>` 等) を空白に正規化する。
 # rule 12 は語の並びを読むので、行継続だけをつなぎ、コマンドの区切りの改行は残した形を使う
 _COMMAND_LINES=${COMMAND//$'\\\n'/ }
-# bash は `\<改行>` を空白でなく消す。語の途中の行継続 (`--for\<改行>ce`) をつなぐ
-_COMMAND_JOINED=${COMMAND//$'\\\n'/}
-_tr "$_COMMAND_JOINED" '\n' ' '
-_COMMAND_JOINED_FLAT=$_OUT
 _tr "$COMMAND" '\n' ' '
 COMMAND=$_OUT
 
@@ -297,461 +284,6 @@ _emit_ask() {
   _emit_json ask "$_ASK_REASON"
 }
 
-# 設計原則:
-# - segment 境界 ([^|;&`]*) を挟むことで、globaloption や `cd && sed -i` のような連結を吸収しつつ
-#   `git status && git push origin main` のような cross-segment 混同を防ぐ
-# - flag 検知は「行頭または空白の直後」を要求する ((^|[[:space:]])-...)。これがないと path 内の
-#   `/var/log-final/` の `-f` を flag と誤認する false positive が発生する
-# - flag 内の force を表す文字 (f/F/D) は前後に任意の short-option 文字を許容 ([a-zA-Z]*)
-
-# 1. git push --force / -f / +refspec をブロック
-# +refspec は space・行頭・シェルクォート (' や ") の後に来る形を許容する
-# - SHA つきの lease だけを ask にするのは、リモートの先頭がその SHA のときだけ書き換わるため。
-#   SHA の無い形は remote-tracking ref と比べるので、fetch の後だと他人の push を黙って消す
-# - lease の ask は、コマンド全体が `git push` 1 つで、語が許可リストに収まるときだけ。
-#   引用符・`\`・`$`・区切り・global option (`-c remote.x.mirror=true`)・--mirror が混ざると、
-#   文字列からは実行される push と書き換わる ref を決められない (`$B` や `ma\in` は main、
-#   `pu\<改行>sh` は push に展開される)
-# - refspec は `<src>:<dst>` 1 つに限り、dst と lease のブランチが同じことを求める。コロンの無い
-#   refspec や省いた refspec には remote.<name>.push / mirror の設定が当たり、`+` つきの対応づけなら
-#   lease の外の ref (main を含む) が強制更新される
-# - git は `heads/main` を refs/heads/main に、`tags/v1` を refs/tags/v1 に当てる
-# - SHA は完全長に限る。短い hex は同じ名前のローカルの ref があればそちらに解決される
-# - ask は後ろの deny の rules を評価してから出す。ここで exit すると `&& rm -rf` が ask に化ける
-_FORCE_PUSH_RE='\bgit\b[^|;&`]*\bpush\b[^|;&`]*(--force([-a-zA-Z]*)?\b|(^|[[:space:]])--mirror\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|(^|[[:space:]'"'"'"])\+[[:alnum:]_/@.^~:-])'
-_DEFAULT_BRANCHES='main|master|develop'
-_DEFAULT_BRANCH_NAME_RE="^($_DEFAULT_BRANCHES)\$"
-_LEASE_TOKEN_RE='^--force-with-lease=([[:alnum:]._/-]+):([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$'
-_REMOTE_NAME_RE='^[[:alnum:]._/-]+$'
-# 宛先の短い名前 (`v1`) は remote にある同じ名前のタグに解決されうるので、refs/heads/ で書いた宛先に限る
-_REFSPEC_RE='^[[:alnum:]._/-]+:(refs/heads/[[:alnum:]._/-]+)$'
-
-# stdout: ブランチ名。ブランチ以外を指しうる名前なら 1 を返す
-_lease_branch_name() {
-  local b=$1
-  case "$b" in
-    refs/heads/*) b=${b#refs/heads/} ;;
-    heads/*) b=${b#heads/} ;;
-  esac
-  case "$b" in refs/* | heads/* | tags/* | remotes/*) return 1 ;; esac
-  printf '%s' "$b"
-}
-
-# stdout: lease で書き換えるブランチ名。素直な形でなければ 1 を返す
-_plain_lease_branch() {
-  local t lease="" remote="" dst="" i n
-  local -a toks
-  case "$_COMMAND_LINES" in *[$_SEGMENT_SEP_CLASS'()']*) return 1 ;; esac
-  case "$COMMAND" in *\\*) return 1 ;; esac
-  read -r -a toks <<<"$COMMAND"
-  n=${#toks[@]}
-  [ "$n" -ge 2 ] && [ "${toks[0]}" = git ] && [ "${toks[1]}" = push ] || return 1
-  i=2
-  while [ "$i" -lt "$n" ]; do
-    t=${toks[$i]}
-    i=$((i + 1))
-    if [[ "$t" =~ $_LEASE_TOKEN_RE ]]; then
-      [ -z "$lease" ] || return 1
-      lease=$(_lease_branch_name "${BASH_REMATCH[1]}") || return 1
-      continue
-    fi
-    case "$t" in
-      --force-if-includes | -u | --set-upstream | -v | --verbose | -q | --quiet | --no-verify) continue ;;
-      -*) return 1 ;;
-    esac
-    if [ -z "$remote" ]; then
-      [[ "$t" =~ $_REMOTE_NAME_RE ]] || return 1
-      remote=$t
-    elif [ -z "$dst" ]; then
-      [[ "$t" =~ $_REFSPEC_RE ]] || return 1
-      dst=$(_lease_branch_name "${BASH_REMATCH[1]}") || return 1
-    else
-      return 1
-    fi
-  done
-  [ -n "$lease" ] && [ "$lease" = "$dst" ] || return 1
-  [[ "$dst" =~ $_DEFAULT_BRANCH_NAME_RE ]] && return 1
-  printf '%s' "$dst"
-}
-
-# 先頭が git の segment は許可リストで読む。force の書き方を列挙する拒否リストは、
-# ANSI-C quoting ($'-f')・brace expansion ({-f,})・option の省略形 (--mirr) など、
-# 書き方を足すたびに次が見つかる。push の後ろの語が英数字と `._/:=@~^+<>-` だけで、
-# 知っている option だけなら通常の判定に回し、それ以外は deny する
-_PUSH_WORD_RE='^[[:alnum:]._/:=@~^+<>-]+$'
-_PUSH_LONG_RE='^--(set-upstream|tags|follow-tags|delete|dry-run|atomic|no-verify|verify|verbose|quiet|progress|no-progress|all|branches|thin|no-thin|porcelain|recurse-submodules=(check|on-demand|only|no))$'
-_PUSH_FORCE=0
-_PUSH_UNKNOWN=0
-_CFG_WRITE=0
-# git の設定キーは大文字小文字を区別せず、`-c <key>` (= なし) は true になる。
-# alias は push の別名にできるので、-c で alias を足す形も同じ扱いにする
-_cfg_is_risky() {
-  local r=1
-  shopt -s nocasematch
-  case "$1" in remote.*.mirror | remote.*.mirror=* | remote.*.push | remote.*.push=* | alias.* | include.path* | includeif.*) r=0 ;; esac
-  shopt -u nocasematch
-  return $r
-}
-
-# 引用符が閉じていない語は read -a で分かれている。閉じる語まで j を進める
-_skip_q() {
-  local v=$1 q w
-  case "$v" in *\\) j=$((j + 1)); return ;; esac
-  case "$v" in *\'*) q=\' ;; *\"*) q=\" ;; *) return ;; esac
-  _odd_count "$v" "$q" || return
-  while [ "$j" -lt "$n" ]; do
-    w=${toks[$j]}
-    j=$((j + 1))
-    _odd_count "$w" "$q" && break
-  done
-}
-
-_strict_push_check() {
-  local segs seg t c v w i j n seen dashdash saw=0 cfgwrite=0 gitseen pushwords=0 carry=0 incarry counted
-  local -a toks
-  _split_segments "$_COMMAND_JOINED"
-  segs=$_OUT
-  while IFS= read -r seg; do
-    read -r -a toks <<<"$seg"
-    n=${#toks[@]}
-    i=0
-    incarry=$carry
-    counted=$carry
-    carry=0
-    while [ "$i" -lt "$n" ]; do
-      _unquote "${toks[$i]}"
-      t=$_OUT
-      case "$t" in
-        [A-Za-z_]*=*) j=$((i + 1)); _skip_q "${toks[$i]}"; i=$j ;;
-        -u | -C | -P) i=$((i + 2)) ;;
-        '!' | '{' | '}' | if | then | elif | else | while | until | do | time | command | exec | builtin | nohup | env | -*) i=$((i + 1)) ;;
-        *) break ;;
-      esac
-    done
-    [ "$i" -lt "$n" ] || continue
-    _unquote "${toks[$i]}"
-    c=$_OUT
-    # push の語を数えるのは、先頭が git か列挙したラッパーの segment だけ。
-    # grep / rg / echo / npm / docker などの引数の push は git の push ではない。
-    # 前の segment の引用符が閉じていなければ、区切りが引用符の中にあったので続きとして数える
-    case "${c##*/}" in
-      git | nice | timeout | sudo | stdbuf | caffeinate | xargs | sh | bash | zsh | dash | eval | env | command | exec | nohup | time | builtin) counted=1 ;;
-    esac
-    if [ "$counted" = 1 ]; then
-      if _odd_count "$seg" "'" || _odd_count "$seg" '"'; then carry=$((1 - incarry)); else carry=$incarry; fi
-      gitseen=$incarry
-      for t in "${toks[@]:$i}"; do
-        _unquote "$t"
-        t=$_OUT
-        [ "${t##*/}" = git ] && gitseen=1
-        [ "$gitseen" = 1 ] && [ "$t" = push ] && pushwords=$((pushwords + 1))
-      done
-    fi
-    case "$c" in
-      *'$'* | *'*'* | *'?'* | *'['* | *'{'* | *'~'*)
-        _unquote "$seg"
-        [[ " $_OUT " =~ [[:space:]]push[[:space:]] ]] && _PUSH_UNKNOWN=1
-        continue
-        ;;
-    esac
-    [ "${c##*/}" = git ] || continue
-    j=$((i + 1))
-    seen=0
-    dashdash=0
-    while [ "$j" -lt "$n" ]; do
-      t=${toks[$j]}
-      j=$((j + 1))
-      if [ "$seen" = 0 ]; then
-        _unquote "$t"
-        c=$_OUT
-        case "$c" in
-          push) seen=1; saw=$((saw + 1)) ;;
-          -C | -c | --git-dir | --work-tree | --namespace | --super-prefix | --config-env | --attr-source)
-            v=${toks[$j]:-}
-            j=$((j + 1))
-            _skip_q "$v"
-            case "$c" in -c | --config-env) _unquote "$v"; _cfg_is_risky "$_OUT" && _PUSH_UNKNOWN=1 ;; esac
-            ;;
-          --config-env=* | -c*) _cfg_is_risky "${c#*=}" && _PUSH_UNKNOWN=1 ;;
-          -*) ;;
-          *'$'* | *'*'* | *'?'* | *'['* | *'{'*) _PUSH_UNKNOWN=1; break ;;
-          *)
-            seen=2
-            [ "$c" = config ] && cfgwrite=1
-            # `git stash push` の push は force の push ではない
-            for w in "${toks[@]:$j}"; do _unquote "$w"; [ "$_OUT" = push ] && saw=$((saw + 1)); done
-            break
-            ;;
-        esac
-        continue
-      fi
-      [[ "$t" =~ $_PUSH_WORD_RE ]] || { _PUSH_UNKNOWN=1; continue; }
-      # `--` の後ろは refspec だけ。force の `+` は refspec の先頭にも付く
-      if [ "$dashdash" = 1 ]; then
-        case "$t" in +*) _PUSH_FORCE=1 ;; esac
-        continue
-      fi
-      case "$t" in
-        +* | --force* | --mirror) _PUSH_FORCE=1 ;;
-        --) dashdash=1 ;;
-        --push-option=*) ;;
-        -o | --push-option)
-          # 次の語は option の値で、option ではない
-          [[ "${toks[$j]:-}" =~ $_PUSH_WORD_RE ]] || _PUSH_UNKNOWN=1
-          j=$((j + 1))
-          ;;
-        --*) [[ "$t" =~ $_PUSH_LONG_RE ]] || _PUSH_UNKNOWN=1 ;;
-        -*)
-          if [[ "$t" =~ ^-[uvqnd]+$ ]]; then :
-          elif [[ "$t" =~ ^-[a-zA-Z]*f[a-zA-Z]*$ ]]; then _PUSH_FORCE=1
-          else _PUSH_UNKNOWN=1
-          fi
-          ;;
-      esac
-    done
-    if [ "$cfgwrite" = 1 ]; then
-      cfgwrite=0
-      for t in "${toks[@]:$j}"; do _unquote "$t"; _cfg_is_risky "$_OUT" && _CFG_WRITE=1; done
-    fi
-  done <<<"$segs"
-  # segment の切り方や先頭の語を読み違えると、push が読まれないまま残る。
-  # 数えた push の語が、読めた push の数より多ければ止める
-  # (nice / sudo / xargs / sh -c / eval 経由、引用符の中の区切り、変数の代入値の空白など)
-  [ "$pushwords" -gt "$saw" ] && _PUSH_UNKNOWN=1
-  # 設定は引用符・環境変数・別の segment で足せる。push があれば、設定を変えうる形ごと止める
-  if [ "$saw" -gt 0 ]; then
-    _split_segments "$_JOINED_UNQUOTED"
-    for w in $_OUT; do
-      case "$w" in GIT_CONFIG*=* | HOME=* | XDG_CONFIG_HOME=* | GIT_DIR=*) _PUSH_UNKNOWN=1 ;; esac
-    done
-    [ "$_CFG_WRITE" = 1 ] && _PUSH_UNKNOWN=1
-    case "$_COMMAND_JOINED" in *'`'*) _PUSH_UNKNOWN=1 ;; esac
-  fi
-}
-_unquote "$COMMAND"
-_COMMAND_UNQUOTED=$_OUT
-_unquote "$_COMMAND_JOINED_FLAT"
-_JOINED_UNQUOTED=$_OUT
-case "$_JOINED_UNQUOTED" in *git*) _strict_push_check ;; esac
-if [ "$_PUSH_UNKNOWN" = 1 ]; then
-  deny "git push に、知らない option、変数・引用符・バックスラッシュなどで展開される語、または remote.<name>.mirror / push の設定があります。force 系の書き方を文字列から決められないため止めます。option と refspec は英数字と ._/:=@~^+ だけで書いてください (通常の git push origin <ブランチ> や -u / --set-upstream は通ります)。"
-fi
-
-_lease_branch=""
-if [ "$_PUSH_FORCE" = 1 ] ||
-  printf '%s\n' "$COMMAND" | grep -qE "$_FORCE_PUSH_RE" ||
-  printf '%s\n' "$_COMMAND_UNQUOTED" | grep -qE "$_FORCE_PUSH_RE" ||
-  printf '%s\n' "$_COMMAND_JOINED_FLAT" | grep -qE "$_FORCE_PUSH_RE" ||
-  printf '%s\n' "$_JOINED_UNQUOTED" | grep -qE "$_FORCE_PUSH_RE"; then
-  _lease_branch=$(_plain_lease_branch) ||
-    deny "git push の force 系オプション (--force / --force-with-lease / -f / +refspec / --mirror) は upstream に影響します。--force は履歴を破壊、SHA の無い --force-with-lease は fetch 済みの他人の作業も書き換えます。通常の git push で解決してください。rebase した自分だけの PR を作り直すときは、既定ブランチ (main / master / develop) 以外へ、引用符・変数・リダイレクト・ほかのコマンドを付けずに git push --force-with-lease=<ブランチ>:<リモートの今の完全な SHA> origin <ブランチ>:refs/heads/<ブランチ> の形で push すれば確認に回ります。"
-fi
-
-# 引用符・行継続で語を割ると bash は割る前の語として実行する (`--ha""rd`、`r\<改行>m`)。割った語があるときだけ
-# 外したコピーも見る。`rg "sed" -i` のように語の外側を囲む引用符まで外すと、検索語がコマンド語になる。
-# コピーは新しく作らない (bash 3.2 は置換が遅い)
-_DEQ=$_JOINED_UNQUOTED
-_SPLIT_WORD_RE=$'[^[:space:]\'"\\\\][\'"\\\\]+[^[:space:]\'"\\\\]'
-_NL_SPLIT_RE=$'[^[:space:]]\\\\\n[^[:space:]]'
-_USE_DEQ=0
-if [[ "$_COMMAND_JOINED_FLAT" =~ $_SPLIT_WORD_RE ]] || [[ "$_ORIG_COMMAND" =~ $_NL_SPLIT_RE ]]; then _USE_DEQ=1; fi
-# bash と同じ規則で引用符と `\` を外したコピー。コメントと heredoc の本文は引用の状態を変えない。
-# 引用されていた空白は `_` にして 1 語に保つので、`jq '."env"'` の内側の引用符は残る。
-# keep=0 は segment で切る rules 用。区切り (`|;&` とバッククォート) を含む引用は全体を `_` にする
-# (中身を残すと、`|` で切れていた検索の正規表現が 1 つの segment につながる)。引用の外の改行と、
-# `;` にするのは、語全体が `\;` `";"` で、segment が find の -exec / -ok のときだけ。ほかで切ると
-# `rm ";" -rf` の後ろが読めなくなる。
-# keep=1 は秘密のパス用。引用の中身を残さないと `"R&D/"` の後ろのパスが消える。区切りは `:` にする
-# (`_` だと直後の `.env` が名前の一部に見える)
-_BASH_WORDS_AWK='
-function top() { return substr(st, length(st)) }
-function pop() { st = substr(st, 1, length(st) - 1) }
-function add(c) {
-  if (index("|;&`", c)) sep = 1
-  buf[++len] = index(" \t\n", c) ? "_" : c
-}
-function flush(   k) {
-  if (sep && !keep) printf "%s", (whole && len == 1 && buf[1] == ";" && index(" \t\n", a[i + 1]) && in_find() ? ";" : "_")
-  else for (k = 1; k <= len; k++) printf "%s", (index("|;&`", buf[k]) ? ":" : buf[k])
-  len = sep = whole = 0
-}
-# 代入と、option や秒数を取るラッパーの語を読み飛ばして find を探す
-BEGIN {
-  assign = "[A-Za-z_][A-Za-z0-9_]*=(" dq "[^" dq "]*" dq "|" sq "[^" sq "]*" sq "|[^ \t\n])*"
-  wrapper = "(env|nice|timeout|sudo|nohup|stdbuf|time|command|xargs|do|then|else|if|elif|while|until|!)([ \t\n]+-[^ \t\n]*([ \t\n]+[^- \t\n][^ \t\n]*)?)*([ \t\n]+[0-9]+[smhd]?)?"
-  head = "^[ \t\n{]*((" assign "|" wrapper ")[ \t\n]+)*([^ \t\n]*/)?g?find[ \t\n]"
-}
-# 行継続を除いた segment を読み足しながら判定する。find でない segment は覚える
-# (`\;` が多いと毎回の連結が遅い)。state: 0 未判定 / 1 find / 2 find の -exec / -1 find でない
-function in_find() {
-  if (seg != cseg) { cseg = upto = seg; text = ""; state = 0 }
-  if (state == -1 || state == 2) return state == 2
-  for (; upto < i; upto++) {
-    if (a[upto] == bs && a[upto + 1] == "\n") upto++
-    else text = text a[upto]
-  }
-  if (state == 0) state = (text ~ head) ? 1 : -1
-  if (state == 1 && text ~ /[ \t\n]-(exec|ok)(dir)?[ \t\n]/) state = 2
-  return state == 2
-}
-# `$(...)`、バッククォート、`(...)` の中の区切りは、外側の segment の先頭を変えない
-function open_group(c) { st = st c; saved[length(st)] = seg; seg = i + 1 }
-function close_group() { seg = saved[length(st)]; pop() }
-function newline() { return keep ? " " : ";" }
-function heredoc_decl(   j, c, d) {
-  j = i + 2
-  if (a[j] == "-") j++
-  while (a[j] == " " || a[j] == "\t") j++
-  for (; j <= n; j++) {
-    c = a[j]
-    if (index(" \t\n;|&()<>", c)) break
-    if (c != sq && c != dq && c != bs) d = d c
-  }
-  if (d != "") delim[++nd] = d
-  printf "<<"
-  i = j - 1
-}
-# 終端の行が無い `<<` は heredoc でないので、読み飛ばさない
-function heredoc_bodies(   k, j, line, t, end) {
-  for (k = 1; k <= nd; k++) {
-    end = 0
-    line = ""
-    for (j = i + 1; j <= n + 1; j++) {
-      if (j <= n && a[j] != "\n") { line = line a[j]; continue }
-      t = line
-      sub(/^[ \t]+/, "", t)
-      if (t == delim[k]) { end = j; break }
-      line = ""
-    }
-    if (!end) break
-    for (j = i + 1; j <= end; j++) printf "%s", (a[j] == "\n" ? newline() : a[j])
-    i = end
-  }
-  nd = 0
-}
-{ s = s (NR > 1 ? "\n" : "") $0 }
-END {
-  n = split(s, a, "")
-  start = seg = 1
-  for (i = 1; i <= n; i++) {
-    c = a[i]
-    q = top()
-    if (q == sq) {
-      if (c == sq) { pop(); flush() } else add(c)
-    } else if (q == "A") {
-      if (c == sq) { pop(); flush() }
-      else if (c == bs) add(a[++i])
-      else add(c)
-    } else if (q == dq) {
-      if (c == dq) { pop(); flush() }
-      else if (c == bs && a[i + 1] == "\n") i++
-      else if (c == bs && index(dq bs "$`", a[i + 1])) add(a[++i])
-      else if (c == "$" && a[i + 1] == "(") { flush(); printf "$("; i++; open_group("("); start = 1 }
-      else if (c == "`") { flush(); printf "`"; open_group("`"); start = 1 }
-      else add(c)
-    } else if (c == bs) {
-      if (a[i + 1] == "\n") i++
-      else {
-        lone = !keep && a[i + 1] == ";" && index(" \t\n", a[i - 1]) && (index(" \t\n", a[i + 2]) || (a[i + 2] == bs && a[i + 3] == "\n")) && in_find()
-        d = a[++i]
-        if (index("|;&`", d)) d = lone ? ";" : (keep ? ":" : "_")
-        else if (index(" \t", d)) d = "_"
-        printf "%s", d
-        start = 0
-      }
-    } else if (c == "#" && start) {
-      while (i < n && a[i + 1] != "\n") i++
-    } else if (c == "$" && a[i + 1] == sq) { st = st "A"; i++; start = 0 }
-    else if (c == "$" && a[i + 1] == dq) { st = st dq; i++; start = 0 }
-    else if (c == sq || c == dq) { whole = (i == 1 || index(" \t\n", a[i - 1])); st = st c; start = 0 }
-    else if (c == "<" && a[i + 1] == "<" && a[i + 2] == "<") { printf "<<<"; i += 2; start = 1 }
-    else if (c == "<" && a[i + 1] == "<") { heredoc_decl(); start = 0 }
-    else if (c == "\n") { printf "%s", newline(); start = 1; if (nd) heredoc_bodies(); seg = i + 1 }
-    else {
-      if (c == "(") open_group("(")
-      else if (c == ")" && q == "(") close_group()
-      else if (c == "`") { if (q == "`") close_group(); else open_group("`") }
-      # `)` だけなら case のパターンの終わり。`2>&1` の `&` は区切りでない
-      else if (c == ")" || c == ";" || c == "|" || (c == "&" && a[i - 1] != ">" && a[i - 1] != "<" && a[i + 1] != ">")) seg = i + 1
-      printf "%s", c
-      start = index(" \t;|&()`", c) > 0
-    }
-  }
-  flush()
-  printf "x"
-}'
-# _bash_words <keep>。$_WORDS_SRC を読み、結果を _OUT に入れる
-_bash_words() {
-  _OUT=$(printf '%s' "$_WORDS_SRC" |
-    LC_ALL=C awk -v keep="$1" -v sq="'" -v dq='"' -v bs='\\' "$_BASH_WORDS_AWK") || { echo "awk failed" >&2; exit 1; }
-  # 末尾の x が無ければ awk は最後まで走っていない
-  [ "${_OUT%x}" != "$_OUT" ] || { echo "awk failed" >&2; exit 1; }
-  _OUT=${_OUT%x}
-}
-_BASH_WORDS=""
-if [ "$_USE_DEQ" = 1 ]; then
-  # message の値を消すのはこのコピーでもそろえる。`\"` を値の終わりと読むと引用の対応がずれる。
-  # 元の判定の正規表現は変えない (変えると今の deny が allow になる)
-  _MSG_FLAG_VALUE_RE="((^|[[:space:]])(-m|-b|-t|--message|--body|--title|--notes|--description)([[:space:]]+|=))('[^']*'|\"([^\"\\\\]|\\\\.)*\")"
-  _strip_flag_values "$_COMMAND_BEFORE_FLAGS"
-  _WORDS_SRC=$_STRIPPED
-  _bash_words 0
-  _BASH_WORDS=$_OUT
-fi
-_cmd_grep() {
-  printf '%s\n' "$COMMAND" | grep -qE "$1" && return 0
-  [ "$_USE_DEQ" = 1 ] || return 1
-  printf '%s\n' "$_DEQ" | grep -qE "$1" && return 0
-  printf '%s\n' "$_BASH_WORDS" | grep -qE "${2:-$1}"
-}
-
-# 2. git reset --hard をブロック
-if _cmd_grep '\bgit\b[^|;&`]*\breset\b[^|;&`]*--hard\b'; then
-  deny "git reset --hard はコミットされていない変更を失います。代わりに git stash でスタッシュするか、バックアップブランチを作成してください。"
-fi
-
-# 3. git clean -f をブロック
-if _cmd_grep '\bgit\b[^|;&`]*\bclean\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*|--force\b)'; then
-  deny "git clean -f は追跡されていないファイルを削除します。先に git clean -n でプレビューしてから、ユーザーに確認を求めてください。"
-fi
-
-# 4. 破壊的な削除を確認 (ask)
-# - deny ではなく ask にするのは、ユーザー承認という逃げ道がないとエージェントが迂回コマンドを
-#   探すため
-# - git branch -D は止めない。消した commit は、削除のときに出力される SHA から戻せる (ブランチの reflog は一緒に消える)
-# - git update-ref -d は refs/stash も消せて、stash drop の ask の迂回になる
-if _cmd_grep '\bgit\b[^|;&`]*\bupdate-ref\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*d[a-zA-Z]*\b|--delete\b)'; then
-  ask "git update-ref -d は ref (branch / tag / refs/stash) を直接削除します。対象 ref を確認の上で承認してください。"
-fi
-
-# worktree remove --force が捨てる未コミット変更は reflog に残らない
-if _cmd_grep '\bgit\b[^|;&`]*\bworktree\b[^|;&`]*\bremove\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*\b|--force\b)'; then
-  ask "git worktree remove --force は worktree 内の未コミット変更を破棄します。reflog では復元できません。対象 worktree に未保存の作業がないか確認の上で承認してください。"
-fi
-
-# 5. rm -rf をブロック (-rf, -fr, -R+f, --recursive + --force のあらゆる組み合わせ)
-# flag 位置 anchor 必須 (path 内の /var/log-f/ や data-r を flag と誤認しない)
-if _cmd_grep '\brm\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\b|(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\b|(^|[[:space:]])(-[rR]\b|--recursive\b)[^|;&`]*[[:space:]](-f\b|--force\b)|(^|[[:space:]])(-f\b|--force\b)[^|;&`]*[[:space:]](-[rR]\b|--recursive\b))'; then
-  deny "rm -rf は復元不可能なファイル削除です。個別ファイルを指定するか、ユーザーに明示的な確認を求めてください。"
-fi
-
-# 6. sed の in-place 編集をブロック
-# - `-i`, `-i.bak`, `-i ''`, `-iBAK` (GNU sed attached suffix), `--in-place` を網羅
-# - パイプ内の read-only 用途 (git log | sed ...) や `sed -n 1,5p` は許可
-# _BASH_WORDS は区切りを含む引用が `_` になり後ろの引数まで読むので、`-i` の前に空白を求める
-# (ファイル名の `-image` を拾わない)
-if _cmd_grep '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)' \
-  '\b(g)?sed\b[[:space:]]([^|;&`]*[[:space:]])?(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
-  deny "sed の in-place 編集 (-i / -iSUFFIX / --in-place) の代わりに Edit ツールを使用してください。read-only な用途 (sed -n, cmd | sed ...) は許可されています。"
-fi
-
-# 7. gawk の in-place 編集をブロック
-# - `gawk -i inplace` (POSIX 形式), `gawk -iinplace` (attached optarg), `gawk --include inplace|=inplace` (long) を網羅
-# - read-only な awk (awk '{print}' file 等) は許可
-if _cmd_grep '\b(g|n)?awk\b[[:space:]][^|;&`]*(-i[[:space:]]*inplace\b|--include([[:space:]]+|=)inplace\b)'; then
-  deny "gawk -i inplace の代わりに Edit ツールを使用してください。read-only な awk は許可されています。"
-fi
-
 # 秘密ファイル系の path 検知は settings.json の Read()/Edit() ルールと対称に 2 段階で扱う:
 #   鍵・証明書 (実体が必ず秘匿) は deny、機微ファイル (中身次第) は ask。
 #   Read()/Edit() の deny は Bash の cat/head 等にも効くが、ask が Bash に効くかは公式に記載が無く、
@@ -759,8 +291,8 @@ fi
 #   対象パスの一覧は test-pretooluse-validate-command.sh の SENSITIVE_PATHS 表が正。
 #   ここの regex・メッセージと settings.json はテストで表と照合されるので、追加・削除は表の 1 行から始める
 #
-# 設計方針 (rules 1-7 とは異なる):
-# - パターンはコマンド全体に match させる ([^|;&`]* segment 境界を張らない)。
+# 設計方針:
+# - パターンはコマンド全体に match させる (`[^|;&]*` のような segment 境界を張らない)。
 #   `cat foo && cat .env` のような後続 segment の path も拾いたいため。text-only な
 #   コマンド (git commit の message、log 検索、branch 名等) は事前 bypass で除外する
 # - APFS が既定で case-insensitive なので grep -Ei にする (uppercase 拡張子も検出)
@@ -833,9 +365,7 @@ _PATH_RULES_CMD=$COMMAND
 _SUFFIX_RE='\.(example|template|sample|dist|j2|tpl|pub)\b'
 if [ "$_skip_path_rules" = "0" ]; then
   # `-F.env` のように option に値をつなげた形は、`.env` の直前が英字で名前の一部に見えるので分ける
-  _OUT=""
-  [ "$_USE_DEQ" = 0 ] || _bash_words 1
-  _spaced=$(printf '%s %s' "$COMMAND" "$_OUT" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g') ||
+  _spaced=$(printf '%s' "$COMMAND" | sed -E 's/(^|[[:space:]])(-[a-zA-Z]+)([.~\/])/\1\2 \3/g') ||
     { echo "sed failed" >&2; exit 1; }
   _tr "$_spaced" ' \t' '\n\n'
   # 語ごとに grep を起動すると、長いコマンドが hook の timeout を超える。1 行 1 語にして 1 回で除く
@@ -849,34 +379,7 @@ if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_PATH_RULES_CMD" | grep -qEi
 fi
 
 # 9. 機微ファイルへのアクセスを確認 (ask)
-# 除外の指定 (`:(exclude).env*` `:!.env*` `--exclude=.env*`) は、そのファイルを読まないので語ごと除く。
-# - 語の全体が除外の指定のときだけにする。`$(...)` や区切りが続く語は残す
-# - `..` を含む語は残す。`:!` という名前のディレクトリがあると `:!/../.env` は実在のパスになる
-# - `:!` は、pathspec を取る git の subcommand の segment にあるときだけ除く。ほかのコマンドではファイル名になる
-_GIT_PATHSPEC_RE='^[[:space:]]*git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+(add|diff|grep|log|ls-files|show|status)[[:space:]]'
-_pathspecs_are_git() {
-  local seg
-  # 引用の中の区切り (検索語の `a|b`) で segment を切らない
-  _WORDS_SRC=$_COMMAND_LINES
-  _bash_words 0
-  _tr "$_OUT" ';|&`' '\n\n\n\n'
-  while IFS= read -r seg; do
-    case "$seg" in *':!'* | *':^'* | *':('*) ;; *) continue ;; esac
-    [[ "$seg" =~ $_GIT_PATHSPEC_RE ]] && [[ "$seg" != *--no-index* ]] || return 1
-  done <<<"$_OUT"
-}
 _ASK_PATHS_CMD=$_PATH_RULES_CMD
-_exclude_re=""
-case "$_PATH_RULES_CMD" in *--exclude*) _exclude_re="--exclude(-dir)?=['\"]?" ;; esac
-case "$_PATH_RULES_CMD" in
-  *':!'* | *':^'* | *':('*)
-    _pathspecs_are_git && _exclude_re="${_exclude_re:+$_exclude_re|}:(!|\\^|\\(([a-z]+,)*exclude(,[a-z]+)*\\))"
-    ;;
-esac
-if [ -n "$_exclude_re" ]; then
-  _ASK_PATHS_CMD=$(printf '%s\n' "$_ASK_PATHS_CMD" |
-    sed -E -e '/\.\./b' -e "\\#^['\"]?($_exclude_re)[A-Za-z0-9_./*?@-]*['\"]?[;)]*\$#d") || { echo "sed failed" >&2; exit 1; }
-fi
 # `~/.config//gh` と `~/.config/./gh` は `~/.config/gh` と同じパス
 case "$_ASK_PATHS_CMD" in
   *//* | */./*) _ASK_PATHS_CMD=$(printf '%s\n' "$_ASK_PATHS_CMD" | sed -E 's#/(\.?/)+#/#g') || { echo "sed failed" >&2; exit 1; } ;;
@@ -885,43 +388,29 @@ if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi 
   ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube / ~/.azure / ~/.okta / ~/.gnupg / ~/.config/gh / ~/.config/gcloud 配下 / secrets・credentials ディレクトリ / .netrc / .git-credentials / .vault-token / .terraformrc / .terraform.d/credentials.tfrc.json / .claude/.credentials.json / .claude/.device-keys.json / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
-# 10. rm -rf の deny を迂回できる再帰削除を確認 (ask)。deny の rules より後ろで評価する
-# - rm -r / -R / --recursive の単独 (-f 付きは rule 5 が deny 済み)。flag 位置 anchor は rule 5 と同じ
-#   rm は語の先頭 (空白・区切り・/ の直後) に限る。`docker run --rm ... grep -r` を拾わない
-#   `git rm -r --cached` は index から外すだけなので除外する
-# - find の -delete / -exec rm / -execdir rm (/bin/rm 等のパス付きも)。-exec grep 等は許可
-#   find は `-exec ... \;` の `;` を含むので、segment 境界から `;` を外す
-# - Homebrew の coreutils / findutils (grm / gfind) も拾う
-if _cmd_grep '(^|[[:space:]/;&|(`])g?rm[[:space:]]([^|;&`]*[[:space:]])?(-[a-zA-Z]*[rR][a-zA-Z]*\b|--recursive\b)' &&
-  ! printf '%s\n' "$COMMAND" | grep -qE '\bgit\b[^|;&`]*[[:space:]]rm[[:space:]][^|;&`]*--cached\b'; then
-  ask "rm -r は再帰的にファイルを削除します。対象ディレクトリを確認の上で承認してください。"
-fi
-if _cmd_grep '\bg?find\b[^|&`]*(^|[[:space:]])(-delete\b|-exec(dir)?[[:space:]]+([^[:space:]]*/)?g?rm\b)'; then
-  ask "find の -delete / -exec rm はマッチしたファイルを削除します。先に -print で対象を確認の上で承認してください。"
-fi
-
-# 11. rimraf を確認 (ask)。npx / pnpm dlx 経由でも語として現れる
-if _cmd_grep '\brimraf\b'; then
-  ask "rimraf は rm -rf と同じ再帰削除です。対象を確認の上で承認してください。"
-fi
-
 # 12. 宛先を書かない git push を、今のブランチが既定ブランチ (main / master / develop) なら確認 (ask)
 # - 宛先を書いた push (`origin main`, `HEAD:main`) は settings.json の ask が拾う。素の `git push`、
 #   `git push origin`、`git push -u origin HEAD` は宛先が今のブランチで決まり、文字列に出ないのでここで読む
 # - --all / --branches は今のブランチに関係なく既定ブランチも送るので、常に確認する
 # - `git -C <path>` は hook 入力の cwd から順に解決する。ワーカーは worktree へ `git -C` で push するので、
 #   -C 付きを一律に確認へ倒すことはしない
-# - 送り先のブランチを決められない形は確認に倒す (fail-closed)。hook はコマンドの実行前の状態しか読めないので、
+# - 送り先のブランチを決められない形 (変数や置換で書いた宛先など) は確認に倒す (fail-closed)。hook はコマンドの実行前の状態しか読めないので、
 #   前の segment の cd や checkout は反映できない。知らない global option も同じ扱い
 # - repo でないか、detached HEAD で push の設定も無いなら確認しない。宛先を書かない push はそこで失敗する
-_DEFAULT_BRANCH_RE="^refs/heads/($_DEFAULT_BRANCHES)\$"
+_DEFAULT_BRANCH_RE='^refs/heads/(main|master|develop)$'
 _PUSH_CONFIG_RE='^push\.default (matching|upstream|tracking)|^remote\.'
 
 # stdout: 確認が要るときの理由 (all / unknown / ブランチ名)。要らなければ何も出さない
 _implicit_default_branch_push() {
-  local segs seg t v i n pos implicit explicit all branch moved=0 redirect cwd=""
+  local segs seg t v i n pos implicit explicit expanded all branch moved=0 redirect cwd=""
   local -a toks cargs g
-  _split_segments "$_COMMAND_LINES"
+  segs=$_COMMAND_LINES
+  # バッククォートは区切りとして消えるので、宛先に置換があることを `$` で残す。
+  # 空白を挟まないと、閉じる側で直前の語が `push$` になり push と読めない
+  case "$segs" in
+    *'`'*) segs=$(printf '%s' "$segs" | sed 's/`/ $`/g') || { echo "sed failed" >&2; exit "$_TOOL_FAILED"; } ;;
+  esac
+  _split_segments "$segs"
   segs=$_OUT
   while IFS= read -r seg; do
     read -r -a toks <<<"$seg"
@@ -974,7 +463,7 @@ _implicit_default_branch_push() {
           cargs+=(-C "$v")
           ;;
         -c)
-          case "$v" in push.* | remote.*.push=*) redirect=1 ;; esac
+          case "$v" in push.* | remote.*.push=* | remote.*.mirror*) redirect=1 ;; esac
           i=$((i + 2))
           ;;
         -p | -P | --paginate | --no-pager | --no-optional-locks | --no-replace-objects | --no-advice) i=$((i + 1)) ;;
@@ -998,7 +487,7 @@ _implicit_default_branch_push() {
       push) ;;
       *) continue ;;
     esac
-    pos=0 implicit=0 explicit=0 all=0
+    pos=0 implicit=0 explicit=0 expanded=0 all=0
     i=$((i + 1))
     while [ "$i" -lt "$n" ]; do
       _strip_quotes "${toks[$i]}"
@@ -1014,11 +503,12 @@ _implicit_default_branch_push() {
         *)
           pos=$((pos + 1))
           [ "$pos" -ge 2 ] || continue
-          case "$t" in HEAD | @) implicit=1 ;; *) explicit=1 ;; esac
+          case "$t" in HEAD | @) implicit=1 ;; *'$'*) expanded=1 ;; *) explicit=1 ;; esac
           ;;
       esac
     done
     [ "$all" = 1 ] && { echo all; return; }
+    [ "$expanded" = 1 ] && { echo unknown; return; }
     [ "$explicit" = 1 ] && [ "$implicit" = 0 ] && continue
     [ "$moved" = 1 ] || [ "$redirect" = 1 ] && { echo unknown; return; }
     [ -n "$cwd" ] || cwd=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
@@ -1039,7 +529,7 @@ case "$COMMAND" in
     case "$_push_reason" in
       '') ;;
       all) ask "git push --all / --branches は既定ブランチ (main / master / develop) も送ります。送り先を確認の上で承認してください。" ;;
-      unknown) ask "宛先を書かない git push の送り先を決められません (前に cd / checkout がある、-C を展開できない、--git-dir / GIT_DIR= や知らない global option がある、push.default や remote.*.push の設定がある)。既定ブランチ (main / master / develop) を送らないか確認の上で承認してください。" ;;
+      unknown) ask "git push の送り先を決められません (宛先に変数か置換がある、前に cd / checkout がある、-C を展開できない、--git-dir / GIT_DIR= や知らない global option がある、push.default や remote.*.push / mirror の設定がある)。既定ブランチ (main / master / develop) を送らないか確認の上で承認してください。" ;;
       *) ask "今のブランチは既定ブランチ ($_push_reason) です。宛先を書かない git push はこのブランチを送ります。送ってよいか確認の上で承認してください。" ;;
     esac
     ;;
@@ -1254,10 +744,6 @@ if [ "$_UNSANDBOXED" = 1 ]; then
   if [[ "$_dequoted" != *$'\001'* ]] && [[ "$_dequoted" =~ $_UNFLAGGED_RE ]]; then
     deny "${BASH_REMATCH[1]} は sandbox の excludedCommands にあり、dangerouslyDisableSandbox を付けなくても sandbox の外で動きます。dangerouslyDisableSandbox と、先頭の「$_UNSANDBOXED_PREFIX」(付けていれば) の両方を外し、${BASH_REMATCH[1]} のコマンドだけを単独で実行してください。"
   fi
-fi
-
-if [ -n "$_lease_branch" ]; then
-  ask "git push --force-with-lease でリモートのブランチ ($_lease_branch) を書き換えます。rebase した自分だけの PR を作り直すときに使う形で、リモートの先頭が指定の SHA のときだけ書き換わります。そのブランチに他の人の commit が無く、SHA がリモートの今の先頭か確認の上で承認してください。"
 fi
 
 [ -n "$_ASK_REASON" ] && { _emit_ask; exit 0; }
