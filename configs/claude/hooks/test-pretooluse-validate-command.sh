@@ -81,8 +81,6 @@ check allow 'git worktree list'
 # ask の規則が前にあっても、後ろの deny の規則が勝つ
 check deny 'cat .env && cat ~/.ssh/id_rsa'
 check deny 'cat .env; gh pr view 1'
-check deny 'git worktree remove --force x && sed -i s/a/b/ f'
-check deny 'git update-ref -d refs/heads/foo && gawk -i inplace 1 f'
 
 # --- git diff は作業ツリーの外のパスも読む (--no-index が無くても、引用符で書いても) ---
 check ask 'git diff /dev/null ~/.aws/credentials'
@@ -107,19 +105,6 @@ check allow 'git diff --no-index a.txt b.txt'
 check allow 'git diff main'
 check allow 'git diff HEAD~1 -- README.md'
 check allow 'git diff --stat origin/main...HEAD'
-
-# --- rule 6: sed in-place ---
-check deny "sed -i 's/a/b/' f.txt"
-check deny "sed -i.bak 's/a/b/' f.txt"
-check deny "sed --in-place 's/a/b/' f.txt"
-# パイプ内・-n の read-only 用途は許可
-check allow "git log | sed -n '1,5p'"
-check allow "sed -n '1,5p' f.txt"
-
-# --- rule 7: gawk in-place ---
-check deny "gawk -i inplace '{print}' f.txt"
-check deny "gawk --include=inplace '{print}' f.txt"
-check allow "awk '{print \$1}' f.txt"
 
 # --- rule 8: 鍵・証明書 (deny) ---
 check deny 'cat ~/.ssh/id_rsa'

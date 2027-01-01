@@ -285,7 +285,7 @@ _emit_ask() {
 }
 
 # 設計原則:
-# - segment 境界 ([^|;&`]*) を挟むことで、globaloption や `cd && sed -i` のような連結を吸収しつつ
+# - segment 境界 ([^|;&`]*) を挟むことで、globaloption や `cd && git update-ref -d` のような連結を吸収しつつ
 #   `git status && git push origin main` のような cross-segment 混同を防ぐ
 # - flag 検知は「行頭または空白の直後」を要求する ((^|[[:space:]])-...)。これがないと path 内の
 #   `/var/log-final/` の `-f` を flag と誤認する false positive が発生する
@@ -305,20 +305,6 @@ if _cmd_grep '\bgit\b[^|;&`]*\bworktree\b[^|;&`]*\bremove\b[^|;&`]*((^|[[:space:
   ask "git worktree remove --force は worktree 内の未コミット変更を破棄します。reflog では復元できません。対象 worktree に未保存の作業がないか確認の上で承認してください。"
 fi
 
-# 6. sed の in-place 編集をブロック
-# - `-i`, `-i.bak`, `-i ''`, `-iBAK` (GNU sed attached suffix), `--in-place` を網羅
-# - パイプ内の read-only 用途 (git log | sed ...) や `sed -n 1,5p` は許可
-if _cmd_grep '\b(g)?sed\b[[:space:]][^|;&`]*(-i([a-zA-Z0-9.=[:space:]]|$)|--in-place\b)'; then
-  deny "sed の in-place 編集 (-i / -iSUFFIX / --in-place) の代わりに Edit ツールを使用してください。read-only な用途 (sed -n, cmd | sed ...) は許可されています。"
-fi
-
-# 7. gawk の in-place 編集をブロック
-# - `gawk -i inplace` (POSIX 形式), `gawk -iinplace` (attached optarg), `gawk --include inplace|=inplace` (long) を網羅
-# - read-only な awk (awk '{print}' file 等) は許可
-if _cmd_grep '\b(g|n)?awk\b[[:space:]][^|;&`]*(-i[[:space:]]*inplace\b|--include([[:space:]]+|=)inplace\b)'; then
-  deny "gawk -i inplace の代わりに Edit ツールを使用してください。read-only な awk は許可されています。"
-fi
-
 # 秘密ファイル系の path 検知は settings.json の Read()/Edit() ルールと対称に 2 段階で扱う:
 #   鍵・証明書 (実体が必ず秘匿) は deny、機微ファイル (中身次第) は ask。
 #   Read()/Edit() の deny は Bash の cat/head 等にも効くが、ask が Bash に効くかは公式に記載が無く、
@@ -326,7 +312,7 @@ fi
 #   対象パスの一覧は test-pretooluse-validate-command.sh の SENSITIVE_PATHS 表が正。
 #   ここの regex・メッセージと settings.json はテストで表と照合されるので、追加・削除は表の 1 行から始める
 #
-# 設計方針 (rules 4, 6, 7 とは異なる):
+# 設計方針 (rule 4 とは異なる):
 # - パターンはコマンド全体に match させる ([^|;&`]* segment 境界を張らない)。
 #   `cat foo && cat .env` のような後続 segment の path も拾いたいため。text-only な
 #   コマンド (git commit の message、log 検索、branch 名等) は事前 bypass で除外する
