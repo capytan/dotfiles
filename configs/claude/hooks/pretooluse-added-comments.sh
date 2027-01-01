@@ -62,5 +62,5 @@ comments=$(git diff --no-color -U0 "$base" HEAD -- . ':(exclude)*.md' ':(exclude
 touch -r "$seen.stamp" "$seen"
 [ -n "$comments" ] || exit 0
 
-deny "足したコメントが必要最小限かを見直す。コードから読めない理由・制約・前提だけを残し、処理の説明、名前の言い換え、経緯、Issue への誘導は消す。直したら commit してから、このままでよければそのまま、もう一度実行する
+deny "足したコメントが必要最小限かを見直す。コードから読めない理由・制約・前提だけを残し、処理の説明、名前の言い換え、経緯、Issue への誘導は消す。直したら commit して push してから、このままでよければそのまま、もう一度実行する
 $comments"

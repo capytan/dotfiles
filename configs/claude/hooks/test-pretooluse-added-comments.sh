@@ -56,6 +56,7 @@ commit_file b.tf "$(printf '# 理由\n# 消す')"
 check allow 'git commit -m "stop gh pr create here"'
 check allow 'git push'
 check deny 'gh pr create --draft'
+listed yes '直したら commit して push してから'
 check allow 'gh pr create --draft'
 
 # 見直してコメントを消し、行がずれた commit では止めない
