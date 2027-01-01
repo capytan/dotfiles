@@ -405,9 +405,10 @@ _implicit_default_branch_push() {
   local segs seg t v i n pos implicit explicit expanded all branch moved=0 redirect cwd=""
   local -a toks cargs g
   segs=$_COMMAND_LINES
-  # バッククォートは区切りとして消えるので、宛先に置換があることを `$` で残す
+  # バッククォートは区切りとして消えるので、宛先に置換があることを `$` で残す。
+  # 空白を挟まないと、閉じる側で直前の語が `push$` になり push と読めない
   case "$segs" in
-    *'`'*) segs=$(printf '%s' "$segs" | sed 's/`/$`/g') || { echo "sed failed" >&2; exit "$_TOOL_FAILED"; } ;;
+    *'`'*) segs=$(printf '%s' "$segs" | sed 's/`/ $`/g') || { echo "sed failed" >&2; exit "$_TOOL_FAILED"; } ;;
   esac
   _split_segments "$segs"
   segs=$_OUT

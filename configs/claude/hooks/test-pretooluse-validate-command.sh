@@ -385,6 +385,7 @@ check_cwd ask "$on_feat" 'git -c remote.origin.mirror=true push origin'
 # 変数や置換で書いた宛先は、既定ブランチに展開されうる
 check_cwd ask "$on_main" 'git push origin "$(git branch --show-current)"'
 check_cwd ask "$on_main" 'git push origin `git branch --show-current`'
+check_cwd ask "$on_main" 'out=`git push`'
 check_cwd ask "$on_main" 'git push origin $BRANCH'
 check_cwd ask "$on_main" 'git push -u origin "HEAD:${BRANCH}"'
 check_cwd allow "$on_feat" 'git push'
@@ -714,6 +715,7 @@ grm -rf build
 xargs -0 rm -rf
 xargs -I{} rm -rf {}
 xargs -0 rm
+xargs -0 /bin/rm -rf
 find . -name '*.tmp' -delete
 find . -regex '.*\.\(log\|tmp\)' -delete
 find -E . -regex '.*\.(log|tmp)$' -delete
@@ -721,9 +723,17 @@ find . -regex '.*\.\(log\|tmp\)' -exec rm {} +
 find "R&D"/build -delete
 find . -name x -exec echo {} \; -delete
 find . -execdir /bin/rm {} \;
+gfind . -name '*.log' -delete
+gfind . -name x -exec rm {} +
+gfind . -execdir /bin/rm {} \;
 rimraf dist
 npx --yes rimraf x
 pnpm dlx rimraf dist
+npx rimraf@5 dist
+npx -y rimraf@latest dist
+pnpm dlx rimraf@6 dist
+./node_modules/.bin/rimraf dist
+bun x rimraf dist
 git checkout -- a.txt
 git -C ../x checkout -- a.txt
 git restore a.txt
@@ -796,6 +806,8 @@ git worktree remove ../my-feature
 git worktree list
 docker run --rm alpine grep -r TODO /src
 xargs grep -l foo
+grep -rn rimraf package.json
+gfind . -name '*.md'
 find . -name '*.md'
 find . -type f -exec grep -l foo {} +
 find . -name '*.tf' -exec terraform fmt {} \;
