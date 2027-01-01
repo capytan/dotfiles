@@ -50,13 +50,14 @@ commit_file() {
 
 commit_file a.tf 'resource "x" "y" {}'
 commit_file README.md '# 見出し'
-check allow 'git push'
+check allow 'gh pr create --draft'
 
 commit_file b.tf "$(printf '# 理由\n# 消す')"
-check allow 'git commit -m "stop git push here"'
-check deny 'git push'
+check allow 'git commit -m "stop gh pr create here"'
 check allow 'git push'
 check deny 'gh pr create --draft'
+listed yes '直したら commit して push してから'
+check allow 'gh pr create --draft'
 
 # 見直してコメントを消し、行がずれた commit では止めない
 commit_file b.tf "$(printf 'x\n# 理由')"
@@ -66,7 +67,7 @@ check allow 'gh pr create --draft'
 : >"$TMPDIR/before"
 sleep 1
 commit_file c.tf '# 足した'
-check deny "git -C $repo push" "$TMPDIR"
+check deny 'gh pr create --draft'
 listed yes 'c.tf:1: # 足した'
 listed no 'b.tf'
 if [ -n "$(find "$TMPDIR/claude-added-comments" -type f ! -name '*.stamp' -newer "$TMPDIR/before")" ]; then
@@ -75,22 +76,10 @@ if [ -n "$(find "$TMPDIR/claude-added-comments" -type f ! -name '*.stamp' -newer
 fi
 
 commit_file d.tf "$(printf '# d%s\n' $(seq 1 3000))"
-check deny "cd $repo && git push origin HEAD" "$TMPDIR"
+check deny "cd $repo && gh pr create --draft" "$TMPDIR"
 # 一覧に出しきれなかった分は次の回に出す
-check deny 'git push'
+check deny 'gh pr create --draft'
 listed yes 'd.tf:41: # d41'
-
-# main を fetch していない clone の push は upstream を起点にする
-repo="$TMPDIR/topic"
-git init -q -b topic "$repo"
-commit_file a.tf 'x'
-git -C "$repo" config remote.origin.url .
-git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
-git -C "$repo" update-ref refs/remotes/origin/topic HEAD
-git -C "$repo" config branch.topic.remote origin
-git -C "$repo" config branch.topic.merge refs/heads/topic
-commit_file b.tf '# 理由'
-check deny 'git push'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
