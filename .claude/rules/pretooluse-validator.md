@@ -9,7 +9,9 @@ paths:
 
 ## 検査の範囲
 
-破壊的な操作は、ほかの仕組みが止めないものだけを検査する。force push、`git reset --hard`、`git clean` は settings.json の ask、`rm` は組織の設定の ask が確認に回す。`find -delete`、`rimraf`、`git update-ref -d`、`git worktree remove --force` を validator に残すのは、依頼の中で指示された操作だと auto mode の分類器が通すため。
+破壊的な操作（force push、`git reset --hard`、`git clean`、`git rm -f`、`git update-ref -d`、`git worktree remove --force`、`rm`、`find -delete`、`rimraf`）は settings.json の ask が確認に回し、validator は検査しない。ask はコマンドの先頭の語から照合するので、検索語や heredoc に書いただけの語では確認が出ない。
+
+ask は列挙した書き方だけに一致する。`git push -qf` のような短いオプションの組み合わせ、`/usr/bin/git reset --hard`、`bash -c "git reset --hard"`、`mise exec -- git reset --hard`、`git submodule foreach git reset --hard` などほかのコマンドを経由する形は一致せず、auto mode の分類器だけが判定する。分類器は、依頼の中で指示された操作を通すことがある。
 
 検査は事故を防ぐためのもので、コマンド文字列に危険な pattern が現れるかだけを見る。引用符・バックスラッシュ・行継続で割った語 (`cat .e""nv`)、変数、glob、`eval` で書いた形は検査しない。その形は、allow のルールに一致しなければ auto mode の分類器が判定する。鍵、`.env`、`~/.ssh`、`~/.aws` などの読み取りは sandbox の denyRead も止める。rules 8/9 を残すのは、`~/.kube` や `.netrc` など sandbox から読めるパスがあり、`cat` は allow に一致して分類器を通らないため。検出する書き方を足すと誤検出も増えるので、足す前にほかの仕組みで止まらないかを確かめる。
 

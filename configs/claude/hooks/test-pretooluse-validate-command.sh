@@ -68,16 +68,6 @@ check_raw() {
   fi
 }
 
-# --- rule 4: 破壊的な削除 ---
-check allow 'git branch -D foo'
-check ask 'git update-ref -d refs/heads/foo'
-check ask 'git update-ref --delete refs/heads/foo'
-check ask 'git worktree remove --force ../wt'
-check ask 'git worktree remove -f ../wt'
-check allow 'git update-ref refs/heads/foo HEAD'
-check allow 'git worktree remove ../wt'
-check allow 'git worktree list'
-
 # ask の規則が前にあっても、後ろの deny の規則が勝つ
 check deny 'cat .env && cat ~/.ssh/id_rsa'
 check deny 'cat .env; gh pr view 1'
@@ -351,20 +341,6 @@ done <<<"$SENSITIVE_PATHS"
 check allow 'bash ~/.claude/skills/update-local-tools/scripts/check.sh'
 check allow 'cat ~/dotfiles/configs/claude/skills/update-local-tools/scripts/check.sh'
 
-# --- rule 10: find による削除 (ask) ---
-check ask "find . -name '*.tmp' -delete"
-check ask 'find . -exec rm -r {} +'
-check ask 'find . -execdir /bin/rm {} \;'
-check allow "find . -name '*.md'"
-check allow 'find . -type f -exec grep -l foo {} +'
-# `-exec ... \;` の `;` で find の検査が切れない
-check ask 'find . -name x -exec echo {} \; -delete'
-check ask 'gfind . -delete'
-
-# --- rule 11: rimraf (ask) ---
-check ask 'npx --yes rimraf x'
-check ask 'pnpm dlx rimraf dist'
-
 # --- rule 12: 既定ブランチにいるまま、宛先を書かない git push (ask) ---
 # check_cwd <expected> <cwd> <command> — hook 入力の cwd を与える
 check_cwd() {
@@ -405,6 +381,12 @@ check_cwd ask "$on_feat" "git --git-dir $on_main/.git push"
 check_cwd allow "$on_feat" 'git --no-pager push'
 check_cwd ask "$on_feat" "GIT_DIR=$on_main/.git git push"
 check_cwd ask "$on_feat" 'git -c push.default=matching push'
+check_cwd ask "$on_feat" 'git -c remote.origin.mirror=true push origin'
+# 変数や置換で書いた宛先は、既定ブランチに展開されうる
+check_cwd ask "$on_main" 'git push origin "$(git branch --show-current)"'
+check_cwd ask "$on_main" 'git push origin `git branch --show-current`'
+check_cwd ask "$on_main" 'git push origin $BRANCH'
+check_cwd ask "$on_main" 'git push -u origin "HEAD:${BRANCH}"'
 check_cwd allow "$on_feat" 'git push'
 check_cwd allow "$on_feat" 'git push -u origin HEAD'
 check_cwd allow "$on_main" "git -C $on_feat push"
@@ -702,6 +684,8 @@ git push -f origin feat/foo
 git push origin feat/foo -f
 git push origin +feat/foo
 git push origin '+feat/foo'
+git push -uf origin feat/foo
+git -C ../x push -uf origin feat/foo
 git -C ../x push --force origin feat/foo
 git -C ../x push -f
 git -C ../x push origin +feat/foo
@@ -712,6 +696,34 @@ git -C ../x reset --hard
 git clean -fd
 git clean -d --force
 git -C ../x clean -xdf
+git rm -f a.txt
+git rm -rf src
+git rm -r --force src
+git -C ../x rm -rf src
+git update-ref -d refs/heads/foo
+git update-ref --no-deref -d refs/heads/foo
+git -C ../x update-ref -d refs/stash
+git worktree remove --force ../wt
+git worktree remove -f ../wt
+git worktree remove ../wt --force
+git -C ../x worktree remove --force ../wt
+rm a.txt
+rm -rf build
+/bin/rm -rf build
+grm -rf build
+xargs -0 rm -rf
+xargs -I{} rm -rf {}
+xargs -0 rm
+find . -name '*.tmp' -delete
+find . -regex '.*\.\(log\|tmp\)' -delete
+find -E . -regex '.*\.(log|tmp)$' -delete
+find . -regex '.*\.\(log\|tmp\)' -exec rm {} +
+find "R&D"/build -delete
+find . -name x -exec echo {} \; -delete
+find . -execdir /bin/rm {} \;
+rimraf dist
+npx --yes rimraf x
+pnpm dlx rimraf dist
 git checkout -- a.txt
 git -C ../x checkout -- a.txt
 git restore a.txt
@@ -775,6 +787,19 @@ git push origin fix/my-feature
 git commit -m 'docs: push --force and reset --hard'
 git reset HEAD~1
 git clean -n
+git push -u origin feat/uf-foo
+git rm -r src/foo
+git rm --cached foo
+git rm -r --cached .
+git update-ref refs/heads/foo HEAD
+git worktree remove ../my-feature
+git worktree list
+docker run --rm alpine grep -r TODO /src
+xargs grep -l foo
+find . -name '*.md'
+find . -type f -exec grep -l foo {} +
+find . -name '*.tf' -exec terraform fmt {} \;
+rg 'rm -rf' -g '*.sh'
 EOF
 
 # allow の Bash() は一覧と完全一致で照合する。危険なものを並べる方式は、`git commit:*` や `git *` のような

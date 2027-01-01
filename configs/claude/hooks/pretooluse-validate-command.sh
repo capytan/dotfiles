@@ -284,27 +284,6 @@ _emit_ask() {
   _emit_json ask "$_ASK_REASON"
 }
 
-# 設計原則:
-# - segment 境界 ([^|;&`]*) を挟むことで、globaloption や `cd && git update-ref -d` のような連結を吸収しつつ
-#   `git status && git push origin main` のような cross-segment 混同を防ぐ
-# - flag 検知は「行頭または空白の直後」を要求する ((^|[[:space:]])-...)。これがないと path 内の
-#   `/var/log-final/` の `-f` を flag と誤認する false positive が発生する
-_cmd_grep() { printf '%s\n' "$COMMAND" | grep -qE "$1"; }
-
-# 4. 破壊的な削除を確認 (ask)
-# - deny ではなく ask にするのは、ユーザー承認という逃げ道がないとエージェントが迂回コマンドを
-#   探すため
-# - git branch -D は止めない。消した commit は、削除のときに出力される SHA から戻せる (ブランチの reflog は一緒に消える)
-# - git update-ref -d は refs/stash も消せて、stash drop の ask の迂回になる
-if _cmd_grep '\bgit\b[^|;&`]*\bupdate-ref\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*d[a-zA-Z]*\b|--delete\b)'; then
-  ask "git update-ref -d は ref (branch / tag / refs/stash) を直接削除します。対象 ref を確認の上で承認してください。"
-fi
-
-# worktree remove --force が捨てる未コミット変更は reflog に残らない
-if _cmd_grep '\bgit\b[^|;&`]*\bworktree\b[^|;&`]*\bremove\b[^|;&`]*((^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*\b|--force\b)'; then
-  ask "git worktree remove --force は worktree 内の未コミット変更を破棄します。reflog では復元できません。対象 worktree に未保存の作業がないか確認の上で承認してください。"
-fi
-
 # 秘密ファイル系の path 検知は settings.json の Read()/Edit() ルールと対称に 2 段階で扱う:
 #   鍵・証明書 (実体が必ず秘匿) は deny、機微ファイル (中身次第) は ask。
 #   Read()/Edit() の deny は Bash の cat/head 等にも効くが、ask が Bash に効くかは公式に記載が無く、
@@ -312,8 +291,8 @@ fi
 #   対象パスの一覧は test-pretooluse-validate-command.sh の SENSITIVE_PATHS 表が正。
 #   ここの regex・メッセージと settings.json はテストで表と照合されるので、追加・削除は表の 1 行から始める
 #
-# 設計方針 (rule 4 とは異なる):
-# - パターンはコマンド全体に match させる ([^|;&`]* segment 境界を張らない)。
+# 設計方針:
+# - パターンはコマンド全体に match させる (`[^|;&]*` のような segment 境界を張らない)。
 #   `cat foo && cat .env` のような後続 segment の path も拾いたいため。text-only な
 #   コマンド (git commit の message、log 検索、branch 名等) は事前 bypass で除外する
 # - APFS が既定で case-insensitive なので grep -Ei にする (uppercase 拡張子も検出)
@@ -409,26 +388,13 @@ if [ "$_skip_path_rules" = "0" ] && printf '%s\n' "$_ASK_PATHS_CMD" | grep -qEi 
   ask "機微ファイル (.env / .envrc / ~/.ssh / ~/.aws / ~/.kube / ~/.azure / ~/.okta / ~/.gnupg / ~/.config/gh / ~/.config/gcloud 配下 / secrets・credentials ディレクトリ / .netrc / .git-credentials / .vault-token / .terraformrc / .terraform.d/credentials.tfrc.json / .claude/.credentials.json / .claude/.device-keys.json / .docker/config.json / *.tfvars / registry の認証を置く .npmrc / .yarnrc.yml / .bunfig.toml / .config/pip/pip.conf / .config/uv/uv.toml) にアクセスする可能性があります。内容を確認の上で承認してください。"
 fi
 
-# 10. find による削除を確認 (ask)
-# - -delete / -exec rm / -execdir rm (/bin/rm 等のパス付きも)。-exec grep 等は許可
-# - `-exec ... \;` の `;` を含むので、segment 境界から `;` を外す
-# - Homebrew の findutils (gfind) と coreutils (grm) も拾う
-if _cmd_grep '\bg?find\b[^|&`]*(^|[[:space:]])(-delete\b|-exec(dir)?[[:space:]]+([^[:space:]]*/)?g?rm\b)'; then
-  ask "find の -delete / -exec rm はマッチしたファイルを削除します。先に -print で対象を確認の上で承認してください。"
-fi
-
-# 11. rimraf を確認 (ask)。npx / pnpm dlx 経由でも語として現れる
-if _cmd_grep '\brimraf\b'; then
-  ask "rimraf は rm -rf と同じ再帰削除です。対象を確認の上で承認してください。"
-fi
-
 # 12. 宛先を書かない git push を、今のブランチが既定ブランチ (main / master / develop) なら確認 (ask)
 # - 宛先を書いた push (`origin main`, `HEAD:main`) は settings.json の ask が拾う。素の `git push`、
 #   `git push origin`、`git push -u origin HEAD` は宛先が今のブランチで決まり、文字列に出ないのでここで読む
 # - --all / --branches は今のブランチに関係なく既定ブランチも送るので、常に確認する
 # - `git -C <path>` は hook 入力の cwd から順に解決する。ワーカーは worktree へ `git -C` で push するので、
 #   -C 付きを一律に確認へ倒すことはしない
-# - 送り先のブランチを決められない形は確認に倒す (fail-closed)。hook はコマンドの実行前の状態しか読めないので、
+# - 送り先のブランチを決められない形 (変数や置換で書いた宛先など) は確認に倒す (fail-closed)。hook はコマンドの実行前の状態しか読めないので、
 #   前の segment の cd や checkout は反映できない。知らない global option も同じ扱い
 # - repo でないか、detached HEAD で push の設定も無いなら確認しない。宛先を書かない push はそこで失敗する
 _DEFAULT_BRANCH_RE='^refs/heads/(main|master|develop)$'
@@ -436,9 +402,14 @@ _PUSH_CONFIG_RE='^push\.default (matching|upstream|tracking)|^remote\.'
 
 # stdout: 確認が要るときの理由 (all / unknown / ブランチ名)。要らなければ何も出さない
 _implicit_default_branch_push() {
-  local segs seg t v i n pos implicit explicit all branch moved=0 redirect cwd=""
+  local segs seg t v i n pos implicit explicit expanded all branch moved=0 redirect cwd=""
   local -a toks cargs g
-  _split_segments "$_COMMAND_LINES"
+  segs=$_COMMAND_LINES
+  # バッククォートは区切りとして消えるので、宛先に置換があることを `$` で残す
+  case "$segs" in
+    *'`'*) segs=$(printf '%s' "$segs" | sed 's/`/$`/g') || { echo "sed failed" >&2; exit "$_TOOL_FAILED"; } ;;
+  esac
+  _split_segments "$segs"
   segs=$_OUT
   while IFS= read -r seg; do
     read -r -a toks <<<"$seg"
@@ -491,7 +462,7 @@ _implicit_default_branch_push() {
           cargs+=(-C "$v")
           ;;
         -c)
-          case "$v" in push.* | remote.*.push=*) redirect=1 ;; esac
+          case "$v" in push.* | remote.*.push=* | remote.*.mirror*) redirect=1 ;; esac
           i=$((i + 2))
           ;;
         -p | -P | --paginate | --no-pager | --no-optional-locks | --no-replace-objects | --no-advice) i=$((i + 1)) ;;
@@ -515,7 +486,7 @@ _implicit_default_branch_push() {
       push) ;;
       *) continue ;;
     esac
-    pos=0 implicit=0 explicit=0 all=0
+    pos=0 implicit=0 explicit=0 expanded=0 all=0
     i=$((i + 1))
     while [ "$i" -lt "$n" ]; do
       _strip_quotes "${toks[$i]}"
@@ -531,11 +502,12 @@ _implicit_default_branch_push() {
         *)
           pos=$((pos + 1))
           [ "$pos" -ge 2 ] || continue
-          case "$t" in HEAD | @) implicit=1 ;; *) explicit=1 ;; esac
+          case "$t" in HEAD | @) implicit=1 ;; *'$'*) expanded=1 ;; *) explicit=1 ;; esac
           ;;
       esac
     done
     [ "$all" = 1 ] && { echo all; return; }
+    [ "$expanded" = 1 ] && { echo unknown; return; }
     [ "$explicit" = 1 ] && [ "$implicit" = 0 ] && continue
     [ "$moved" = 1 ] || [ "$redirect" = 1 ] && { echo unknown; return; }
     [ -n "$cwd" ] || cwd=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
@@ -556,7 +528,7 @@ case "$COMMAND" in
     case "$_push_reason" in
       '') ;;
       all) ask "git push --all / --branches は既定ブランチ (main / master / develop) も送ります。送り先を確認の上で承認してください。" ;;
-      unknown) ask "宛先を書かない git push の送り先を決められません (前に cd / checkout がある、-C を展開できない、--git-dir / GIT_DIR= や知らない global option がある、push.default や remote.*.push の設定がある)。既定ブランチ (main / master / develop) を送らないか確認の上で承認してください。" ;;
+      unknown) ask "git push の送り先を決められません (宛先に変数か置換がある、前に cd / checkout がある、-C を展開できない、--git-dir / GIT_DIR= や知らない global option がある、push.default や remote.*.push / mirror の設定がある)。既定ブランチ (main / master / develop) を送らないか確認の上で承認してください。" ;;
       *) ask "今のブランチは既定ブランチ ($_push_reason) です。宛先を書かない git push はこのブランチを送ります。送ってよいか確認の上で承認してください。" ;;
     esac
     ;;
