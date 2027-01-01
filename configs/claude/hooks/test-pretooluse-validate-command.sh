@@ -370,13 +370,15 @@ TABLE
 # file_globs <kind> <name> -> settings.json に並ぶべき Read()/Edit() の中身 (1 行 1 件)
 file_globs() {
   case "$1" in
-    key) printf '%s\n' "$2*" "~/.ssh/$2*" ;;
-    ext) printf '%s\n' "**/*.$2" ;;
-    dotenv) printf '%s\n' "$2*" "**/$2*" ;;
-    dir) printf '%s\n' "**/$2/**" ;;
+    key) printf '%s\n' "//**/$2*" "~/.ssh/$2*" ;;
+    # Read() の deny は sandbox にも反映されるので、pem を //**/ にすると /etc/ssl の証明書が読めなくなる
+    ext) case "$2" in pem) printf '%s\n' "**/*.$2" "~/ghq/**/*.$2" "~/dev/**/*.$2" ;; *) printf '%s\n' "//**/*.$2" ;; esac ;;
+    dotenv) printf '%s\n' "//**/$2*" ;;
+    dir) printf '%s\n' "//**/$2/**" ;;
     home-dir) printf '%s\n' "~/$2/**" ;;
     home-file) printf '%s\n' "~/$2" ;;
-    file-only) printf '%s\n' "**/*$2*" ;;
+    # token と key は `!` で除外するので相対パターンにする (`!` は `//` のパターンに適用されない)
+    file-only) case "$2" in token | key) printf '%s\n' "**/*$2*" ;; *) printf '%s\n' "//**/*$2*" ;; esac ;;
     source) printf '%s\n' "!**/*.$2" ;;
     *) printf 'unknown kind: %s\n' "$1" >&2; return 1 ;;
   esac
@@ -421,8 +423,8 @@ check_file_rules() {
 check_file_rules deny
 check_file_rules ask
 
-# `!` は前にあるルールだけを打ち消す。password、secret、.env、secrets/ のルールより前に置かないと、
-# secret_token.rb や secrets/x.rb まで外れる
+# `!` は前にある相対パターンだけを打ち消す。password、secret、.env、secrets/ のルールより前に置き、
+# 相対パターンに戻しても secret_token.rb や secrets/x.rb が外れないようにする
 for _tool in Read Edit; do
   check_eq "$_tool の並び: token と key、\`!\`、ほかの相対パターンの順" 'name not other' \
     "$(jq -r --arg t "$_tool(" --arg n '^\*\*/\*(token|key)\*$' '.permissions.ask[] | select(startswith($t)) | .[5:-1] | select(startswith("~/") | not)
@@ -458,7 +460,7 @@ while IFS='|' read -r tier kind name tokens; do
       check allow "cat ~/.ssh/$name.pub"
       ;;
     ext)
-      # cwd の外も拾う (settings.json の相対パターンは cwd 以下のみ)
+      # cwd の外も拾う (settings.json は pem 以外は場所を問わない)
       check "$tier" "cat /tmp/x.$name"
       ;;
     dotenv)

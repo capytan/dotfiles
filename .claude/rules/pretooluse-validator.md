@@ -43,14 +43,14 @@ bash が double quote 内 / unquoted heredoc 本文で**実行**を起こせる�
 意図的な非対称は kind の定義に置き、テストで振る舞いを固定している:
 
 - `key`: validator は `.pub` を除外、settings.json は `N*` なので `.pub` も deny。file tool が厳しい側に倒れているだけ。negation (`Read(!...)`) は `~/.ssh/...` のような anchored ルールから除外できないので揃えきれない
-- `dotenv`: validator はテンプレート (`.example` 等) を除外、settings.json は `.env*` で ask。validator は名前の途中の `.env` (`prod.env`、glob の `*.env`) も拾わない。settings.json の `.env*` も `prod.env` には当たらないので、ここは揃っている
+- `dotenv`: validator はテンプレート (`.example` 等) を除外、settings.json は `//**/.env*` で ask。validator は名前の途中の `.env` (`prod.env`、glob の `*.env`) も拾わない。settings.json の `.env*` も `prod.env` には当たらないので、ここは揃っている
 - `dotenv` / `home-dir` の直前の文字: validator は直前が英数字・`_`・`*` のときは拾わない (`public.ecr.aws/` のようなドメイン名)。`\` は除外しない (クォートの外の `cat \.env` は `.env` を読むので、`grep '\.env'` の誤検知は残す)
-- `ext` / `key`: validator は cwd の内外を問わず拾う。settings.json の相対パターンは gitignore 意味論で cwd 以下にしか効かない。home 配下の鍵は `~/.ssh/...` で個別に塞いでいる
+- `ext` / `key`: validator も settings.json (`//**/`) も cwd の内外を問わない。例外は pem で、settings.json は cwd と `~/ghq` と `~/dev` だけ。`Read()` の deny は sandbox にも反映されるので、`//**/` にすると `/etc/ssl` の証明書が読めなくなる
 - `home-dir` / `home-file`: validator は場所を問わず拾い、settings.json は `~/` 配下だけ。Bash の文字列からは `~` / `$HOME` / 絶対パスを区別できないので、validator は場所を問わないしかない
-- `file-only` (`*key*` 等): settings.json だけ。Bash では false positive が多すぎるので validator は拾わない
+- `file-only` (`*key*` 等): settings.json だけ。Bash では false positive が多すぎるので validator は拾わない。`*token*` と `*key*` は `!` で除外するために相対パターンにしてあり、cwd の外には反映されない
 - `source` (`!**/*.rb` 等): settings.json だけ。名前に key や token を含むソースコードを ask から除く。`!` は前にあるルールだけを打ち消すので、`*token*` と `*key*` の後ろ、`*password*`、`*secret*`、`.env`、`secrets/` の前に置く (並びもテストで固定)。password と secret を除かないのは、`secret_token.rb` や `secrets.tf` のように値を直に書くファイルがあるため。設定やメモに使う拡張子 (`.json` `.yml` `.txt` `.md` など) と拡張子なしは除かない。除く側を列挙するのは、知らない拡張子を ask に残すため
 
-settings.json には意味の重複する行 (`.env*` と `**/.env*`、deny 側の `Edit()`) が残っており、表は現状をそのまま記述している。整理するときは kind の定義ごと変える。
+settings.json には意味の重複する行 (deny 側の `Edit()` など) が残っており、表は現状をそのまま記述している。整理するときは kind の定義ごと変える。
 
 ## git push と git diff は許可リストで読む
 
