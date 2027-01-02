@@ -54,5 +54,37 @@ check allow 'gh pr create --fill --head feat-d'
 check allow 'gh pr create -f -H feat-e'
 check deny 'gh pr create --fill --body "x" --head feat-f'
 
+# 本文の option を見つけにくい書き方でも止める
+nl=$'\n'
+# 本文だけが違う形は同じ key になるので、case ごとに --head を変える
+check deny "gh pr create --fill -H t1 \\${nl}  --body-file c.md"
+check deny "gh pr create --web -H t2 --title x \\${nl}  --body 'text'"
+check deny 'gh pr create --fill -H t3 -Fc.md'
+check deny 'gh pr create --fill -H t4 --title "a & b" --body-file d.md'
+check deny "gh pr create -H t5 --title 'fix --fill parsing' \\${nl}  --body-file e.md"
+check deny "gh pr create --fill -H t6 -b'text'"
+check deny 'gh pr create --fill -H t7 -Tt.md'
+check deny "gh pr edit 31 \\${nl}  --body-file a.md"
+
+# 対象が違えば、書き方によらず 2 つ目も止める
+for opt in --head --repo; do
+  check deny "gh pr create --draft \\${nl}  $opt o/a \\${nl}  --body-file f.md"
+  check deny "gh pr create --draft \\${nl}  $opt o/b \\${nl}  --body-file f.md"
+done
+check deny 'gh pr create -Hfa --body-file g.md'
+check deny 'gh pr create -Hfb --body-file g.md'
+check deny 'gh pr create -H fc --body "use --head example here"'
+check deny 'gh pr create -H fd --body "use --head example here"'
+check deny "gh pr edit --body 'l1${nl}l2' 41"
+check deny "gh pr edit --body 'l1${nl}l2' 42"
+
+# 本文だけを直した再実行は通す
+check deny 'gh pr create -H fe --body "uses --head foo"'
+check allow 'gh pr create -H fe --body "shorter"'
+
+# heredoc の中の引用符で、後ろの対象が読み飛ばされない
+check deny "cat >b.md <<'EOF'${nl}don't${nl}EOF${nl}gh pr create -H ff --body-file b.md"
+check deny "cat >b.md <<'EOF'${nl}don't${nl}EOF${nl}gh pr create -H fg --body-file b.md"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
