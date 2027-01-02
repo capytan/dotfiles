@@ -177,5 +177,33 @@ check allow 'cd "$REPO_DIR" && gh pr create --draft' "$repo"
 # 分からない cd の後でも、絶対パスの cd で対象が決まる
 check_form "cd \"\$REPO_DIR\"; cd $repo && gh pr create --draft"
 
+# 別のブランチでは、同じコマンドでもまた止める
+git -C "$repo" switch -q -c other
+check deny 'cd "$REPO_DIR" && gh pr create --draft' "$repo"
+git -C "$repo" switch -q main
+
+# pushd と redirect の付いた cd は、先を調べる
+check_form "pushd $repo && gh pr create --draft"
+check_form "cd $repo >/dev/null 2>&1 && gh pr create --draft"
+
+# 最後まで解釈できない cd は、移動前の repo を調べて通さない
+git init -q "$TMPDIR/empty"
+mkdir "$repo/w & t"
+ln -s "$repo/subdir" "$TMPDIR/empty/link"
+# check_unknown <command>: 呼ぶたびにブランチを変え、前の deny の記録で通らないようにする
+unknowns=0
+check_unknown() {
+  unknowns=$((unknowns + 1))
+  git -C "$TMPDIR/empty" symbolic-ref HEAD "refs/heads/u$unknowns"
+  check deny "$1" "$TMPDIR/empty"
+  listed yes '対象の repo が分からない'
+}
+check_unknown "cd \"$repo/w & t\" && gh pr create --draft"
+check_unknown 'popd && gh pr create --draft'
+check_unknown "cd $repo && cd - && gh pr create --draft"
+check_unknown "(cd $repo) && gh pr create --draft"
+# -P は symlink の先の親に移る
+check_form 'cd -P link/.. && gh pr create --draft' "$TMPDIR/empty"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

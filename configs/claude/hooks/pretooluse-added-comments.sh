@@ -16,7 +16,8 @@ CWD=$(jq -r '.cwd // empty' <<<"$INPUT")
 
 # 引用符の中の空白を含めて 1 語を読むための、語の部品
 part_re='"[^"]*"|'\''[^'\'']*'\''|\\.|[^[:space:]"'\''\\)]+'
-cd_re="^cd[[:space:]]+((-[LP]+|--)[[:space:]]+)*(($part_re)+)"
+# 行末まで一致しない cd は、移動先が分からないものとして扱う
+cd_re="^(cd|pushd)(([[:space:]]+(-[LP]+|--))*)[[:space:]]+(($part_re)+)[[:space:]]*(([0-9]*[<>]|#).*)?$"
 assign_re="^[A-Za-z_][A-Za-z0-9_]*=($part_re)*[[:space:]]+"
 repo_flags='([[:space:]]+(-R|--repo)[[:space:]]*[^[:space:]]+)*'
 create_re="^gh${repo_flags}[[:space:]]+pr${repo_flags}[[:space:]]+(create|new)([[:space:]]|$)"
@@ -47,14 +48,21 @@ unquote() {
 found=0 dir=$PWD unknown=
 while IFS= read -r seg; do
   while [[ $seg =~ $assign_re ]]; do seg=${seg:${#BASH_REMATCH[0]}}; done
-  if [[ $seg =~ $cd_re ]]; then
-    unquote "${BASH_REMATCH[3]}"
+  if [[ $seg =~ ^(cd|pushd|popd)([[:space:]\)\<\>]|$) ]]; then
+    if ! [[ $seg =~ $cd_re ]]; then
+      unknown=$seg
+      continue
+    fi
+    link=-L
+    [[ ${BASH_REMATCH[2]} == *P* ]] && link=-P
+    unquote "${BASH_REMATCH[5]}"
     # 分からない場所からの相対パスは、分からないままにする
     [[ -n $unknown && $to != /* ]] && continue
-    if next=$(cd "$dir" && cd -- "$to" >/dev/null 2>&1 && pwd); then
+    # - は直前の場所で、この hook からは分からない
+    if [[ $to != - ]] && next=$(cd "$dir" && cd "$link" -- "$to" >/dev/null 2>&1 && pwd); then
       dir=$next unknown=
     else
-      unknown=$to
+      unknown=$seg
     fi
   elif [[ $seg =~ $create_re ]]; then
     found=1
@@ -64,6 +72,7 @@ done < <(command_segments "$COMMAND")
 [ "$found" = 1 ] || exit 0
 if [ -n "$unknown" ]; then
   deny_once added-comments-nodir "$dir
+$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
 $unknown" "対象の repo が分からないので、足したコメントを一覧にできない。自分で差分のコメントを見直してから、もう一度実行する"
   exit 0
 fi
