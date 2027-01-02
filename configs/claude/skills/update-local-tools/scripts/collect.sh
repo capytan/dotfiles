@@ -74,7 +74,7 @@ collect_uv_tools() {
       cur=$(ls -d "$d"/lib/python*/site-packages/*.dist-info 2>/dev/null | sed -nE "s#.*/$(echo "$name" | tr '-' '_')-([^-]+)\.dist-info#\1#ip" | head -1)
     fi
     home=$(sed -nE 's/^home = //p' "$d/pyvenv.cfg" 2>/dev/null)
-    case "$home" in "$pydir"/*) ;; *) marks="${marks:+$marks;}mise の Python（$home）" ;; esac
+    case "$home" in "$pydir"/*) ;; *) marks="${marks:+$marks;}mise の Python（${home}）" ;; esac
     echo "$listed" | awk -v n="$name" '$1==n && /\[required: ==/{found=1} END{exit !found}' && marks="${marks:+$marks;}== 固定"
     read -r best pub cross crosspub <<< "$(pypi_candidate "$name" "$cur")"
     best=$(undash "$best") pub=$(undash "$pub") cross=$(undash "$cross") crosspub=$(undash "$crosspub")
@@ -340,7 +340,7 @@ collect_pins() {
   collect_pins
 } >> "$TSV"
 
-echo "基準時刻: $(base_time)（168 時間前: $C）"
+echo "基準時刻: $(base_time)（168 時間前: ${C}）"
 echo "uv tool の Python の minor: $(cat "$OUT/pyver" 2>/dev/null)（find: $(head -1 "$OUT/pyver-find.txt" 2>/dev/null)）"
 echo
 echo "## 候補（cand が空でない行）"

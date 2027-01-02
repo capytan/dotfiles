@@ -64,7 +64,7 @@ osv_advisories() {
   case "${out##*$'\n'}" in
     SKIPPED) return 0 ;;
     SCANNED|SCANNED-CANDIDATE) ;;
-    *) ADV=取得失敗; echo "OSV の取得に失敗している（$json）"; return 0 ;;
+    *) ADV=取得失敗; echo "OSV の取得に失敗している（${json}）"; return 0 ;;
   esac
   [[ "$out" != *$'\n'* ]] || echo "${out%$'\n'*}"
   [ -z "$ADV" ] || return 0
@@ -95,7 +95,7 @@ revision_diff() {
   while read -r sha msg; do
     [ -n "$sha" ] || continue
     if ! patch=$(gh api "repos/$tap/commits/$sha" 2>&1 | jq -r --arg p "$p" '.files[] | select(.filename==$p) | .patch // empty'); then
-      DIFF=取得失敗; echo "patch が取れない（$sha）"; return
+      DIFF=取得失敗; echo "patch が取れない（${sha}）"; return
     fi
     [ -n "$patch" ] || break
     echo "=== ${sha:0:8} $msg"
@@ -158,11 +158,11 @@ compare_versions() {
   nt=$(resolve_tag "$repo" "$name" "$cand") || rc=$?
   if [ "$rc" != 0 ]; then
     DIFF=取得失敗
-    echo "tag を引けない（$repo の $cur・$cand）"
+    echo "tag を引けない（$repo の ${cur}・${cand}）"
   elif [ -n "$ct" ] && [ -n "$nt" ]; then
     show_compare "$repo" "$ct" "$nt" "$label"
   else
-    echo "tag が見つからない（$repo の $cur・$cand）。手で探すか、コード確認不可"
+    echo "tag が見つからない（$repo の ${cur}・${cand}）。手で探すか、コード確認不可"
   fi
 }
 
@@ -170,7 +170,7 @@ show_compare() {
   local repo=$1 cur=$2 new=$3 name=$4 f="$COMPARE/${4//\//_}.txt"
   if ! bash "$SCRIPTS/compare-risky.sh" "$repo" "$cur" "$new" > "$f" 2>&1; then
     grep -q 'HTTP 404' "$f" || DIFF=取得失敗
-    echo "compare が失敗（$cur...$new）: $(tail -1 "$f")"
+    echo "compare が失敗（$cur...${new}）: $(tail -1 "$f")"
     return
   fi
   DIFF=確認済み
@@ -186,7 +186,7 @@ show_compare() {
   echo "workflow の差分のうち危険箇所に当たる行（uses: 以外、重複を除く）:"
   awk '/^## workflows/{on=1;next} on' "$f" | grep -v 'uses: ' | awk '/^===/ || !seen[$0]++' |
     awk '/^===/{h=$0; next} {if (h) {print "  " h; h=""} print "  " $0}' | head -40
-  echo "（全文: $f）"
+  echo "（全文: ${f}）"
 }
 
 compare_action() {
@@ -195,7 +195,7 @@ compare_action() {
   cand_sha=$(sed -nE 's/.*候補の SHA=([0-9a-f]{40}).*/\1/p' <<< "$marks")
   if [ -z "$cur_sha" ] || [ -z "$cand_sha" ]; then echo "SHA の記録が無いのでコード確認不可"; return; fi
   where=$(bash "$SCRIPTS/tip-status.sh" "$repo" "$cur_sha" "$cand_sha" 2>&1) || where="判定できない"
-  echo "今の SHA $cur_sha → 候補の SHA $cand_sha（$where）"
+  echo "今の SHA $cur_sha → 候補の SHA ${cand_sha}（${where}）"
   show_compare "$repo" "$cur_sha" "$cand_sha" "${name#pin:}-${cand_sha:0:8}"
 }
 
@@ -203,7 +203,7 @@ attest_release_asset() {
   local repo=$1 tag=$2 pat=$3 d a
   d=$(mktemp -d) || { echo "一時ディレクトリを作れない"; return; }
   if ! gh release download "$tag" -R "$repo" -p "$pat" -p '*checksums*' -p '*.sha256' -D "$d" >/dev/null 2>&1; then
-    echo "asset を落とせない（$pat）"; rm -f "$d"/*; rmdir "$d"; return
+    echo "asset を落とせない（${pat}）"; rm -f "$d"/*; rmdir "$d"; return
   fi
   for a in "$d"/*; do
     case "$a" in *checksums*|*.sha256) continue ;; esac
@@ -237,7 +237,7 @@ release_provenance() {
   local repo=$1 tag=$2 prev=$3
   gh api "repos/$repo/releases/tags/$tag" --jq '"author=\(.author.login) immutable=\(.immutable) published=\(.published_at)", (.assets[] | "  \(.name) uploader=\(.uploader.login) updated=\(.updated_at)")' 2>&1 | head -12
   gh api "repos/$repo/releases/tags/$tag" --jq '.published_at as $p | .assets[] | select(.updated_at > $p) | "差し替えの疑い: \(.name) updated=\(.updated_at) published=\($p)"' 2>&1
-  [ -n "$prev" ] && echo "前の版（$prev）の uploader: $(gh api "repos/$repo/releases/tags/$prev" --jq '[.assets[].uploader.login] | unique | join(",")' 2>&1)"
+  [ -n "$prev" ] && echo "前の版（${prev}）の uploader: $(gh api "repos/$repo/releases/tags/$prev" --jq '[.assets[].uploader.login] | unique | join(",")' 2>&1)"
 }
 
 # aqua には checksum しか定義が無いツールがあるので、mise が署名を検証するかは定義の中身で分ける。
@@ -261,9 +261,9 @@ pypi_provenance() {
   local p
   p=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/vnd.pypi.integrity.v1+json' "https://pypi.org/integrity/$name/$v/$file/provenance")
   if [ "$p" = 200 ]; then
-    echo "provenance あり（$file）: $(curl -s -H 'Accept: application/vnd.pypi.integrity.v1+json' "https://pypi.org/integrity/$name/$v/$file/provenance" | jq -r '[.attestation_bundles[].publisher | "\(.kind) \(.repository // "") \(.workflow // "")"] | unique | join(", ")')"
+    echo "provenance あり（${file}）: $(curl -s -H 'Accept: application/vnd.pypi.integrity.v1+json' "https://pypi.org/integrity/$name/$v/$file/provenance" | jq -r '[.attestation_bundles[].publisher | "\(.kind) \(.repository // "") \(.workflow // "")"] | unique | join(", ")')"
   else
-    echo "provenance なし（HTTP $p。PyPI の hash のみ）: $file"
+    echo "provenance なし（HTTP ${p}。PyPI の hash のみ）: $file"
   fi
 }
 
@@ -272,7 +272,7 @@ check_one() {
   local core=""
   case "$kind" in brew-formula|brew-dep) [[ "$marks" == *第三者\ tap* ]] || core=1 ;; esac
   if [ -z "$FULL_ALL" ] && [[ "$kind" != brew-* ]] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
-  echo "## $kind $name: ${cur:-（新規）} → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
+  echo "## $kind $name: ${cur:-（新規）} → ${cand}（${h:-?} 時間）${marks:+ 印: $marks}"
   [ -z "$full" ] && echo "168 時間未満で現行版に脆弱性の印が無いので、現行版の advisory だけを見る"
 
   ADV="" DIFF=""
@@ -285,7 +285,7 @@ check_one() {
       repo_advisories "$repo"
       case "$kind" in gh-ext-*) eco_advisories go "github.com/$repo" ;; esac
       case "$name" in pin:*/*) eco_advisories actions "${name#pin:}" ;; esac ;;
-    *) echo "upstream の repo が分からない（$repo）" ;;
+    *) echo "upstream の repo が分からない（${repo}）" ;;
   esac
   case "$kind" in brew-formula|brew-dep) osv_advisories "$name" "$marks" ;; esac
   if [ -z "$full" ]; then
@@ -330,7 +330,7 @@ check_one() {
       if [[ "$repo" == */* ]]; then
         compare_versions "$repo" "$name" "$cur" "$cand" "$name"
       else
-        echo "GitHub の repo が分からない（$repo）。upstream を探すか、コード確認不可"
+        echo "GitHub の repo が分からない（${repo}）。upstream を探すか、コード確認不可"
       fi ;;
   esac ;;
   esac
