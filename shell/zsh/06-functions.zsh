@@ -58,7 +58,7 @@ fbrm() {
   branches=$(git branch --all | grep -v HEAD) &&
   branch=$(echo "$branches" |
            fzf --height=40% +m) &&
-  git switch $(echo "$branch" | sed "s/.* //" | sed "s#remotes/[^/]*/##")
+  git switch "$(echo "$branch" | sed "s/.* //" | sed "s#remotes/[^/]*/##")"
 }
 
 # =============================================================================
@@ -67,10 +67,13 @@ fbrm() {
 
 fzf-add() {
   local selected
-  selected="$(git status -s | fzf | cut -c3-)"
+  selected="$(git -c core.quotePath=false status -s | fzf | cut -c4-)"
+  # a rename shows as "old -> new", and a path with spaces is wrapped in double quotes
+  selected=${selected##* -> }
+  selected=${${selected#\"}%\"}
   if [ -n "$selected" ]; then
-    echo $selected
-    git add $selected
+    echo "$selected"
+    git add -- "$selected"
   fi
 }
 alias fa="fzf-add"
@@ -87,7 +90,7 @@ alias gtl='noglob gtl'
 function fzf-src () {
   local selected_dir=$(ghq list -p | fzf --query "$LBUFFER")
   if [ -n "$selected_dir" ]; then
-    BUFFER="cd ${selected_dir}"
+    BUFFER="cd ${(q)selected_dir}"
     zle accept-line
   fi
   zle clear-screen
