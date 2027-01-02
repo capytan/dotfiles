@@ -91,7 +91,7 @@ script が見ているものは次のとおり（詳しくは references の「�
 | 種類 | reference | 見るもの |
 |---|---|---|
 | uv 本体 | `uv.md` | GitHub Release（`uv self update` に `--exclude-newer` が無いため） |
-| uv tool、uv 管理の Python | `uv.md` | `uv tool list --outdated`、壊れた tool、印 `mise の Python`、PyPI の公開日、python-build-standalone のビルド |
+| uv tool、uv 管理の Python | `uv.md` | `uv tool list --show-version-specifiers`、壊れた tool、印 `mise の Python`、PyPI の公開日、python-build-standalone のビルド |
 | mise 本体、mise のツール | `mise.md` | インストールの経路（standalone か brew か）、`mise outdated --bump`、メジャー内の候補 |
 | Homebrew | `brew.md` | `brew update` のあと `HOMEBREW_NO_AUTO_UPDATE=1` で outdated、自分で入れた formula、`--vulnerable`、巻き込まれる依存 |
 | gh の拡張 | `gh-extension.md` | `gh extension list`、種類（precompiled・script）、Release の `published_at` か activity API の 168 時間前の default branch の先頭 |
@@ -117,7 +117,7 @@ bash ~/.claude/skills/update-local-tools/scripts/check.sh
 
 #### 2-1. 公開日
 
-公開時刻を取り、手順 1 の `hours-since.sh` で経過時間を出す。
+手順 1 の出力に経過時間がある。手で取り直すときは、公開時刻を `bash "${SKILL_DIR:?}/scripts/hours-since.sh" <公開時刻>` に渡す。
 
 | 対象 | 取り方 |
 |---|---|
