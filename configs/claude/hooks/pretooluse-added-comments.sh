@@ -17,7 +17,9 @@ CWD=$(jq -r '.cwd // empty' <<<"$INPUT")
 # 引用符の中の空白を含めて 1 語を読むための、語の部品
 part_re='"[^"]*"|'\''[^'\'']*'\''|\\.|[^[:space:]"'\''\\)]+'
 # 行末まで一致しない cd は、移動先が分からないものとして扱う
-cd_re="^(cd|pushd)(([[:space:]]+(-[LP]+|--))*)[[:space:]]+(($part_re)+)[[:space:]]*(([0-9]*[<>]|#).*)?$"
+tail_re='[[:space:]]*([0-9]*[<>][^)]*|#.*)?$'
+cd_re="^(cd|pushd)(([[:space:]]+(-[LP]+|--))*)[[:space:]]+(($part_re)+)$tail_re"
+popd_re="^popd$tail_re"
 assign_re="^[A-Za-z_][A-Za-z0-9_]*=($part_re)*[[:space:]]+"
 repo_flags='([[:space:]]+(-R|--repo)[[:space:]]*[^[:space:]]+)*'
 create_re="^gh${repo_flags}[[:space:]]+pr${repo_flags}[[:space:]]+(create|new)([[:space:]]|$)"
@@ -44,47 +46,89 @@ unquote() {
   done
 }
 
-# 対象の repo を、前の cd から決める
-found=0 dir=$PWD unknown=
-while IFS= read -r seg; do
-  while [[ $seg =~ $assign_re ]]; do seg=${seg:${#BASH_REMATCH[0]}}; done
-  if [[ $seg =~ ^(cd|pushd|popd)([[:space:]\)\<\>]|$) ]]; then
-    if ! [[ $seg =~ $cd_re ]]; then
-      unknown=$seg
-      continue
-    fi
-    link=-L
-    [[ ${BASH_REMATCH[2]} == *P* ]] && link=-P
-    unquote "${BASH_REMATCH[5]}"
-    # 分からない場所からの相対パスは、分からないままにする
-    [[ -n $unknown && $to != /* ]] && continue
-    # - は直前の場所で、この hook からは分からない
-    if [[ $to != - ]] && next=$(cd "$dir" && cd "$link" -- "$to" >/dev/null 2>&1 && pwd); then
-      dir=$next unknown=
+# follow <segment>: cd / pushd / popd を dir と unknown に反映する。追えるのは入れ子でない pushd と popd まで。
+# cdir は cd だけを追った場所で、移動先が分からないときはここを調べる
+follow() {
+  local seg=$1 link=-L next
+  if [[ $seg == popd* ]]; then
+    if [[ $seg =~ $popd_re && -n $saved && -z $nested ]]; then
+      dir=$saved unknown=$saved_unknown saved=
     else
       unknown=$seg
     fi
-  elif [[ $seg =~ $create_re ]]; then
+    return 0
+  fi
+  if [[ $seg == pushd* ]]; then
+    [[ -n $saved ]] && nested=1
+    saved=$dir saved_unknown=$unknown
+  fi
+  if ! [[ $seg =~ $cd_re ]]; then
+    unknown=$seg
+    [[ $seg == pushd* ]] && nested=1
+    return 0
+  fi
+  [[ ${BASH_REMATCH[2]} == *P* ]] && link=-P
+  unquote "${BASH_REMATCH[5]}"
+  # - は直前の場所で、この hook からは分からない
+  if [[ $to == - ]]; then
+    unknown=$seg
+    return 0
+  fi
+  if [[ $seg == cd* ]] && next=$(cd "$cdir" && cd "$link" -- "$to" >/dev/null 2>&1 && pwd); then
+    cdir=$next
+  fi
+  # 分からない場所からの相対パスは、分からないままにする
+  [[ -n $unknown && $to != /* ]] && return 0
+  if next=$(cd "$dir" && cd "$link" -- "$to" >/dev/null 2>&1 && pwd); then
+    dir=$next unknown=
+  else
+    unknown=$seg
+  fi
+}
+
+# 対象の repo を、前の移動から決める
+found=0 dir=$PWD cdir=$PWD unknown= saved= saved_unknown= nested= paren= moved=
+# 行の継続はシェルと同じくつなぐ
+continuation=$'\\\n'
+while IFS= read -r seg; do
+  lead=
+  [[ $seg =~ ^[[:space:]\(\{]+ ]] && lead=${BASH_REMATCH[0]}
+  opens=${seg//[!(]/} closes=${seg//[!)]/}
+  [[ $lead == *\(* && ${#opens} -gt ${#closes} ]] && paren=1
+  seg=${seg:${#lead}}
+  while [[ $seg =~ $assign_re ]]; do seg=${seg:${#BASH_REMATCH[0]}}; done
+  if [[ $seg =~ $create_re ]]; then
     found=1
     break
   fi
-done < <(command_segments "$COMMAND")
+  if [[ $seg =~ ^(cd|pushd|popd)([[:space:]\)\<\>]|$) ]]; then
+    [[ -n $paren ]] && moved=1
+    follow "$seg"
+  fi
+  # サブシェルの中の移動は、閉じると戻る
+  [[ -n $moved && ${#closes} -gt ${#opens} ]] && unknown=$seg
+done < <(printf '%s\n' "${COMMAND//"$continuation"/}" | tr ';&|' '\n\n\n')
 [ "$found" = 1 ] || exit 0
-if [ -n "$unknown" ]; then
-  deny_once added-comments-nodir "$dir
-$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
-$unknown" "対象の repo が分からないので、足したコメントを一覧にできない。自分で差分のコメントを見直してから、もう一度実行する"
-  exit 0
-fi
+[ -z "$unknown" ] || dir=$cdir
+
+unknown_key() {
+  printf '%s\n%s\n%s' "$dir" "$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)" "$unknown"
+}
+# 調べた場所に出すコメントが無くても、移動先が分からなければ 1 回は止める
+stop_unknown() {
+  [ -z "$unknown" ] || deny_once added-comments-nodir "$(unknown_key)" \
+    "対象の repo が分からないので、足したコメントを一覧にできない。自分で差分のコメントを見直してから、もう一度実行する"
+}
+
 # 下の pathspec の . は cwd からの相対なので、worktree の先頭で調べる
-root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
+root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || { stop_unknown; exit 0; }
 cd "$root"
 
 # 後の commit で消したコメントを出さないよう正味の差分を見る。rebase の後に main 側の変更を拾わないよう、
 # 起点は main との merge-base にする
 default=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
 base=$(git merge-base "$default" HEAD 2>/dev/null || true)
-[ -n "$base" ] || exit 0
+[ -n "$base" ] || { stop_unknown; exit 0; }
 
 # 見せたコメントを 30 分覚え、まだ見せていないものがあるときだけ止める。HEAD を key にすると、
 # 見直して commit するたびに同じコメントでまた止まり、ほかの hook と交互に止め続ける。
@@ -123,7 +167,14 @@ comments=$(awk -v seen="$seen" '
     line++
   }' <<<"$diff")
 touch -r "$seen.stamp" "$seen"
-[ -n "$comments" ] || exit 0
+[ -n "$comments" ] || { stop_unknown; exit 0; }
 
-deny "足したコメントが必要最小限かを見直す。コードから読めない理由・制約・前提だけを残し、処理の説明、名前の言い換え、経緯、Issue への誘導は消す。直したら commit して push してから、このままでよければそのまま、もう一度実行する
+note=
+if [ -n "$unknown" ]; then
+  # 一覧で止めた分は、同じコマンドをもう一度止めない
+  marker added-comments-nodir "$(unknown_key)" || : >"$MARKER"
+  note="対象の repo が分からないので、$PWD のコメントを出す。移動先が別の repo なら、そちらの差分は自分で見直す
+"
+fi
+deny "${note}足したコメントが必要最小限かを見直す。コードから読めない理由・制約・前提だけを残し、処理の説明、名前の言い換え、経緯、Issue への誘導は消す。直したら commit して push してから、このままでよければそのまま、もう一度実行する
 $comments"

@@ -205,5 +205,18 @@ check_unknown "(cd $repo) && gh pr create --draft"
 # -P は symlink の先の親に移る
 check_form 'cd -P link/.. && gh pr create --draft' "$TMPDIR/empty"
 
+# サブシェルの中の移動と popd の後も、元の repo のコメントを出す
+check_form "(pushd $TMPDIR/empty && make); gh pr create --draft" "$repo"
+check_form "(cd $TMPDIR/empty >/dev/null); gh pr create --draft" "$repo"
+check_form "pushd subdir && make && popd && gh pr create --draft" "$repo"
+check_form "pushd $TMPDIR/empty && popd && gh pr create --draft" "$repo"
+check_form "pushd subdir; pushd $TMPDIR/empty; popd; popd; gh pr create --draft" "$repo"
+check_form "(cd $repo && t=\$(git log | head -1) && gh pr create --draft)" "$TMPDIR/empty"
+# 移動先が分からなくて 1 回止めた後も、足したコメントは出す
+check_form 'popd && gh pr create --draft' "$repo"
+check_form 'popd && gh pr create --draft' "$repo"
+check_form $'gh pr \\\n  create --draft' "$repo"
+check_form "cd $repo \\"$'\n'"&& gh pr create --draft" "$TMPDIR/empty"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
