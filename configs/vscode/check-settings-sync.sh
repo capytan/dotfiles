@@ -19,5 +19,10 @@ for f in "$vscode:$re_vscode" "$cursor:$re_cursor"; do
     fail=1
   fi
 done
-diff -u <(grep -vxE "$re_vscode" "$vscode") <(grep -vxE "$re_cursor" "$cursor") || fail=1
+# process substitution の /dev/fd は、Claude Code の sandbox の中で diff が開けない
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/settings-sync.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+grep -vxE "$re_vscode" "$vscode" >"$tmp/vscode"
+grep -vxE "$re_cursor" "$cursor" >"$tmp/cursor"
+diff -u --label "$vscode" --label "$cursor" "$tmp/vscode" "$tmp/cursor" || fail=1
 exit "$fail"
