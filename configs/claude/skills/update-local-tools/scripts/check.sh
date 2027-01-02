@@ -109,6 +109,40 @@ revision_diff() {
   echo "今のバージョンか revision を入れた commit に着かない。コード確認不可"
 }
 
+# cask と第三者 tap は url、sha256、install を tap のファイルが決めるので、upstream の compare が通っても
+# tap の差分が取れなければ確認済みにしない。
+brew_diff() {
+  local kind=$1 name=$2 cur=$3 cand=$4 repo=$5 marks=$6 core=$7 p tap url upstream=""
+  IFS=$'\t' read -r tap p url <<< "$(awk -F'\t' -v OFS='\t' -v n="$name" '$1==n{print $2, $3, $5}' "$OUT/brew/info.tsv")"
+  case "$tap" in homebrew/core) tap=Homebrew/homebrew-core ;; homebrew/cask) tap=Homebrew/homebrew-cask ;; */*) tap="${tap%%/*}/homebrew-${tap#*/}" ;; esac
+  if [[ "$marks" == *新しく入る* ]]; then
+    echo "比べる版が無いのでコード確認不可。tap の formula の直近の commit:"
+    local commits
+    commits=$(gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"' 2>&1) || DIFF=取得失敗
+    echo "$commits"
+    return
+  fi
+  if [[ "$marks" != *'revision だけ'* ]]; then
+    if [[ "$repo" == */* ]] && [[ "$repo" != homebrew/* ]]; then
+      [[ "$url" == *github.com* ]] || echo "url が GitHub でないので、$repo が配る物のソースかは分からない"
+      compare_versions "$repo" "$name" "${cur%%_*}" "${cand%%_*}" "${name##*/}"
+    else
+      echo "upstream が GitHub に無い。upstream のコード確認不可"
+    fi
+    [ -z "$core" ] || return 0
+    upstream=${DIFF:-確認不可} DIFF=""
+  elif [ "$kind" = brew-cask ]; then
+    upstream=確認不可
+  fi
+  echo "tap の formula の差分:"
+  revision_diff "$tap" "$p" "$cur"
+  case "$upstream" in
+    ""|確認済み) ;;
+    取得失敗) DIFF=取得失敗 ;;
+    *) [ "$DIFF" != 確認済み ] || DIFF="" ;;
+  esac
+}
+
 # 戻り値 2 は、tag の有無を確かめられなかったことを示す。
 resolve_tag() {
   local repo=$1 name=$2 v=$3 t out
@@ -144,14 +178,25 @@ show_compare() {
   nfiles=$(awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" | grep -c .)
   echo "変更ファイル $nfiles 件$( [ "$nfiles" -ge 300 ] && echo '（上限の 300 件。危険箇所のみ確認になる）')。危険箇所に当たるファイル:"
   awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" |
-    grep -E '(^|/)(\.github/workflows/|\.goreleaser\.ya?ml$|build\.rs$|setup\.py$|install[^/]*\.sh$|Makefile|configure(\.ac)?$|package\.json$|Cargo\.toml$|go\.mod$|pyproject\.toml$|requirements[^/]*\.txt$)' |
+    grep -E '(^|/)(action\.ya?ml$|Dockerfile$|\.github/workflows/|\.goreleaser\.ya?ml$|build\.rs$|setup\.py$|install[^/]*\.sh$|Makefile|configure(\.ac)?$|package\.json$|Cargo\.toml$|go\.mod$|pyproject\.toml$|requirements[^/]*\.txt$)' |
     sed 's/^/  - /' | head -40
+  awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" | grep -E '^dist/' | head -20 | sed 's/^/  - /'
   echo "SHA で固定していない uses:（追加行）"
   awk '/^## workflows/{on=1;next} on' "$f" | grep -E '^\+.*uses: ' | grep -vE '@[0-9a-f]{40}|uses: *(\./|\$/)' | sed -E 's/^\+ *(- )?/  /' | sort -u | head -20
   echo "workflow の差分のうち危険箇所に当たる行（uses: 以外、重複を除く）:"
   awk '/^## workflows/{on=1;next} on' "$f" | grep -v 'uses: ' | awk '/^===/ || !seen[$0]++' |
     awk '/^===/{h=$0; next} {if (h) {print "  " h; h=""} print "  " $0}' | head -40
   echo "（全文: $f）"
+}
+
+compare_action() {
+  local name=$1 repo=$2 marks=$3 cur_sha cand_sha where
+  cur_sha=$(sed -nE 's/.*今の SHA=([0-9a-f]{40}).*/\1/p' <<< "$marks")
+  cand_sha=$(sed -nE 's/.*候補の SHA=([0-9a-f]{40}).*/\1/p' <<< "$marks")
+  if [ -z "$cur_sha" ] || [ -z "$cand_sha" ]; then echo "SHA の記録が無いのでコード確認不可"; return; fi
+  where=$(bash "$SCRIPTS/tip-status.sh" "$repo" "$cur_sha" "$cand_sha" 2>&1) || where="判定できない"
+  echo "今の SHA $cur_sha → 候補の SHA $cand_sha（$where）"
+  show_compare "$repo" "$cur_sha" "$cand_sha" "${name#pin:}-${cand_sha:0:8}"
 }
 
 attest_release_asset() {
@@ -178,7 +223,10 @@ attest_release_asset() {
     if gh attestation verify "$a" --repo "$repo" --format json --jq '.[0].verificationResult.signature.certificate.buildSignerURI' > "$d/.attest" 2>&1; then
       echo "  attestation: 検証が通った（signer: $(head -1 "$d/.attest")）"
     else
-      echo "  attestation: 通らない（$(tail -1 "$d/.attest")）"
+      case "$(gh api "repos/$repo/attestations/sha256:$sum" --jq '.attestations | length' 2>&1)" in
+        0|*"HTTP 404"*) echo "  attestation: なし" ;;
+        *) echo "  attestation: 通らない（$(tail -1 "$d/.attest")）" ;;
+      esac
     fi
   done
   rm -f "$d"/* "$d"/.attest; rmdir "$d"
@@ -188,6 +236,7 @@ release_provenance() {
   # asset の差し替えの印: updated_at が published_at より後、uploader が前の版と違う。
   local repo=$1 tag=$2 prev=$3
   gh api "repos/$repo/releases/tags/$tag" --jq '"author=\(.author.login) immutable=\(.immutable) published=\(.published_at)", (.assets[] | "  \(.name) uploader=\(.uploader.login) updated=\(.updated_at)")' 2>&1 | head -12
+  gh api "repos/$repo/releases/tags/$tag" --jq '.published_at as $p | .assets[] | select(.updated_at > $p) | "差し替えの疑い: \(.name) updated=\(.updated_at) published=\($p)"' 2>&1
   [ -n "$prev" ] && echo "前の版（$prev）の uploader: $(gh api "repos/$repo/releases/tags/$prev" --jq '[.assets[].uploader.login] | unique | join(",")' 2>&1)"
 }
 
@@ -195,9 +244,11 @@ release_provenance() {
 mise_signature() {
   mise tool "$1" --json 2>/dev/null | jq -er '
     if (.security | type) != "array" then error("security が無い") else
+      (.backend // "") as $backend |
       [.security[].type] as $t | ($t - ["checksum"]) as $signed |
       if ($signed | length) > 0 then "mise が検証（\($signed | join(","))）"
       elif ($t | length) > 0 then "署名なし（checksum のみ）"
+      elif ($backend | test("^(npm|pypi|pipx):")) then "署名なし（registry の hash のみ）"
       else "署名なし（checksum の定義も無い）" end
     end' 2>/dev/null || echo "署名の情報が取れない"
 }
@@ -249,9 +300,9 @@ check_one() {
     mise-tool) mise_signature "$name" ;;
     pin)
       case "$name" in
-        pin:gitleaks) attest_release_asset "$repo" "v$cand" "gitleaks_${cand}_linux_x64.tar.gz" ;;
-        pin:nvim) attest_release_asset "$repo" "v$cand" "nvim-linux-*.tar.gz" ;;
-        pin:safe-chain) attest_release_asset "$repo" "$cand" "install-safe-chain.sh" ;;
+        pin:gitleaks) release_provenance "$repo" "v$cand" "v$cur"; attest_release_asset "$repo" "v$cand" "gitleaks_${cand}_linux_x64.tar.gz" ;;
+        pin:nvim) release_provenance "$repo" "v$cand" "v$cur"; attest_release_asset "$repo" "v$cand" "nvim-linux-*.tar.gz" ;;
+        pin:safe-chain) release_provenance "$repo" "$cand" "$cur"; attest_release_asset "$repo" "$cand" "install-safe-chain.sh" ;;
         *) echo "署名なし（commit の SHA で固定）" ;;
       esac ;;
     uv-tool) pypi_provenance "${repo#pypi:}" "$cand" ;;
@@ -269,35 +320,19 @@ check_one() {
   esac
 
   echo "### コード確認"
-  case "$kind" in
+  case "$kind:$name" in
+    pin:pin:*/*) compare_action "$name" "$repo" "$marks" ;;
+    *) case "$kind" in
     gh-ext-script|zeno) show_compare "$repo" "$cur" "$cand" "$name" ;;
     gh-ext-precompiled) show_compare "$repo" "$cur" "$cand" "$name" ;;
-    brew-formula|brew-dep|brew-cask)
-      if [[ "$marks" == *'revision だけ'* || "$marks" == *新しく入る* ]]; then
-        local p tap
-        p=$(awk -F'\t' -v n="$name" '$1==n{print $3" "$2}' "$OUT/brew/info.tsv")
-        tap=${p#* }; p=${p%% *}
-        case "$tap" in homebrew/core) tap=Homebrew/homebrew-core ;; homebrew/cask) tap=Homebrew/homebrew-cask ;; */*) tap="${tap%%/*}/homebrew-${tap#*/}" ;; esac
-        if [[ "$marks" != *新しく入る* && "$kind" != brew-cask ]]; then
-          echo "revision だけの更新。tap の formula の差分:"
-          revision_diff "$tap" "$p" "$cur"
-        else
-          echo "比べる版が無いのでコード確認不可。tap の formula の直近の commit:"
-          local commits
-          commits=$(gh api "repos/$tap/commits?path=$p&per_page=3" --jq '.[] | "  - \(.sha[0:8]) \(.commit.message|split("\n")[0])"' 2>&1) || DIFF=取得失敗
-          echo "$commits"
-        fi
-      elif [[ "$repo" == */* ]] && [[ "$repo" != homebrew/* ]]; then
-        compare_versions "$repo" "$name" "${cur%%_*}" "${cand%%_*}" "${name##*/}"
-      else
-        echo "upstream が GitHub に無い。コード確認不可（formula の差分だけ見るなら tap の commit を見る）"
-      fi ;;
+    brew-formula|brew-dep|brew-cask) brew_diff "$kind" "$name" "$cur" "$cand" "$repo" "$marks" "$core" ;;
     *)
       if [[ "$repo" == */* ]]; then
         compare_versions "$repo" "$name" "$cur" "$cand" "$name"
       else
         echo "GitHub の repo が分からない（$repo）。upstream を探すか、コード確認不可"
       fi ;;
+  esac ;;
   esac
   echo "確認の記録: advisory=${ADV:-確認不可} 差分=${DIFF:-確認不可}"
 }
@@ -320,7 +355,7 @@ awk '
   /^確認の記録: /{ sub(/^確認の記録: /, ""); r=$0 }
   /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC|^- OSV /{ a++ }
   /^  uses: /{ u++ }
-  /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致|^mise が検証|^署名/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
+  /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致|^mise が検証|^署名|^差し替えの疑い/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
   /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い|コード確認不可/{ w = w (w ? "; " : "") $0 }
   END{ out() }
 ' "$REPORT"
