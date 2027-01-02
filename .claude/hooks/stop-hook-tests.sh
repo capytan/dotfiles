@@ -31,7 +31,11 @@ if base=$("${GIT[@]}" merge-base HEAD origin/main 2>/dev/null) && "${GIT[@]}" ls
     return 1
   }
   worktree_entries() {
-    "${GIT[@]}" ls-files -z --cached --others --exclude-standard -- "${paths[@]}" | while IFS= read -r -d '' f; do
+    "${GIT[@]}" ls-files -z -t --cached --others --exclude-standard -- "${paths[@]}" | while IFS= read -r -d '' f; do
+      # 未追跡 (?) は base と中身が同じでも変更にする。index からだけ外したファイルがここに来る
+      untracked=
+      [[ $f == '? '* ]] && untracked='untracked '
+      f=${f#? }
       # symlink の先は読まない（sandbox の外で ~/.ssh などを読むのを避ける）。親が symlink でも同じ
       if under_symlink "$f"; then
         printf 'under-symlink %q\n' "$f"
@@ -47,7 +51,7 @@ if base=$("${GIT[@]}" merge-base HEAD origin/main 2>/dev/null) && "${GIT[@]}" ls
         [ -e "$f" ] && printf 'other %q\n' "$f"
         continue
       fi
-      printf '%s blob %s %q\n' "$mode" "$hash" "$f"
+      printf '%s%s blob %s %q\n' "$untracked" "$mode" "$hash" "$f"
     done
   }
   changes=$(LC_ALL=C comm -3 <(base_entries | LC_ALL=C sort) <(worktree_entries | LC_ALL=C sort))

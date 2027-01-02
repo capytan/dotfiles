@@ -1258,6 +1258,9 @@ ln -s "$_STOP_DIR/outside" "$_STOP_DIR/repo/configs/claude"
 check_eq 'Stop hook: 親が symlink なら、中身が同じでも止める' 2 "$(stop_status link)"
 printf 'b\n' >"$_STOP_DIR/outside/hooks/a.sh"
 check_eq 'Stop hook: symlink の先は読まない' 0 "$(stop_status link)"
+new_stop_repo unindexed
+git -C "$_STOP_DIR/repo" rm -q --cached configs/claude/hooks/a.sh
+check_eq 'Stop hook: index からだけ外したファイルで止める' 2 "$(stop_status unindexed)"
 new_stop_repo partial
 git -C "$_STOP_DIR/repo" config uploadpack.allowFilter true
 git clone -q --no-checkout --filter=tree:0 "file://$_STOP_DIR/repo" "$_STOP_DIR/part" 2>/dev/null
