@@ -88,13 +88,13 @@ follow() {
 
 # 対象の repo を、前の移動から決める
 found=0 dir=$PWD cdir=$PWD unknown= saved= saved_unknown= nested= paren= moved=
-# 行の継続はシェルと同じくつなぐ
-continuation=$'\\\n'
+# bash 3.2 は長い文字列の ${var//} が遅く hook の timeout を超えるので、行の継続と括弧は外部コマンドで処理する
+parens() { local only; only=$(tr -cd "$1" <<<"$2"); echo "${#only}"; }
 while IFS= read -r seg; do
   lead=
   [[ $seg =~ ^[[:space:]\(\{]+ ]] && lead=${BASH_REMATCH[0]}
-  opens=${seg//[!(]/} closes=${seg//[!)]/}
-  [[ $lead == *\(* && ${#opens} -gt ${#closes} ]] && paren=1
+  [[ -z $paren && $lead == *\(* ]] && (($(parens '(' "$seg") > $(parens ')' "$seg"))) && paren=1
+  whole=$seg
   seg=${seg:${#lead}}
   while [[ $seg =~ $assign_re ]]; do seg=${seg:${#BASH_REMATCH[0]}}; done
   if [[ $seg =~ $create_re ]]; then
@@ -106,8 +106,8 @@ while IFS= read -r seg; do
     follow "$seg"
   fi
   # サブシェルの中の移動は、閉じると戻る
-  [[ -n $moved && ${#closes} -gt ${#opens} ]] && unknown=$seg
-done < <(printf '%s\n' "${COMMAND//"$continuation"/}" | tr ';&|' '\n\n\n')
+  [[ -n $moved && $whole == *\)* ]] && (($(parens ')' "$whole") > $(parens '(' "$whole"))) && unknown=$seg
+done < <(printf '%s\n' "$COMMAND" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr ';&|' '\n\n\n')
 [ "$found" = 1 ] || exit 0
 [ -z "$unknown" ] || dir=$cdir
 
@@ -121,7 +121,16 @@ stop_unknown() {
 }
 
 # 下の pathspec の . は cwd からの相対なので、worktree の先頭で調べる
-root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || { stop_unknown; exit 0; }
+if ! root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
+  # .git の中など、repo の中でも作業ツリーが無い場所
+  if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+    deny_once added-comments-notree "$dir
+$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)" "作業ツリーの外なので、足したコメントを一覧にできない。自分で差分のコメントを見直してから、もう一度実行する"
+  else
+    stop_unknown
+  fi
+  exit 0
+fi
 cd "$root"
 
 # 後の commit で消したコメントを出さないよう正味の差分を見る。rebase の後に main 側の変更を拾わないよう、

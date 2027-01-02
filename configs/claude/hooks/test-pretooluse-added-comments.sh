@@ -218,5 +218,29 @@ check_form 'popd && gh pr create --draft' "$repo"
 check_form $'gh pr \\\n  create --draft' "$repo"
 check_form "cd $repo \\"$'\n'"&& gh pr create --draft" "$TMPDIR/empty"
 
+# 作業ツリーの無い .git の中からでは差分を取れないので、1 回は止める
+git -C "$repo" switch -q -c in-git-dir
+check deny 'gh pr create --draft' "$repo/.git"
+listed yes '作業ツリーの外'
+git -C "$repo" switch -q main
+
+# 長い行と多い行の継続でも、hook の timeout (10 秒) より十分早く終わる。bash 3.2 は長い文字列の置換が遅い
+long=$(printf 'abcd efg %.0s' $(seq 1 700))
+continued=$(printf '  --option value \\\n%.0s' $(seq 1 700))
+check_fast() {
+  local start=$SECONDS
+  HOOK_BASH=/bin/bash check_form "$1" "$repo"
+  if [ $((SECONDS - start)) -le 5 ]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    printf 'FAIL  took %ss: %.60s\n' $((SECONDS - start)) "$1"
+  fi
+}
+check_fast "$(printf "cat > b.md <<'EOF'\n%s\nEOF\ngh pr create --body-file b.md" "$long")"
+check_fast "gh pr create --body '$long'"
+check_fast "$(printf "cat > b.md <<'EOF'\n%s\nEOF\ngh pr create --body-file b.md" "$(printf '日本語の本文（かっこ）(a); %.0s' $(seq 1 400))")"
+check_fast "$(printf "cat > b.md <<'EOF'\n%s\nEOF\ngh pr create --body-file b.md" "$continued")"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
