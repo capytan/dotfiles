@@ -40,7 +40,7 @@ gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' 
 
 ## 手順 2: homebrew/core の formula
 
-168 時間未満でも手順 2-2〜2-4 を行い、判定は SKILL.md の表に従う。第三者 tap の formula と cask も同じ確認をする。
+168 時間未満でも手順 2-2〜2-4 を行い、判定は SKILL.md の表に従う。第三者 tap の formula と cask も同じ確認をするが、差分はいつも確認不可で、判定は要判断（見送りの条件を満たせば見送り）になる。
 
 ## 手順 2-4: upstream の repo
 
@@ -50,7 +50,20 @@ gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' 
 2. 見つかったら tag を確かめて `bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <今の tag> <候補の tag>` を呼ぶ
 3. 公式の場所から GitHub の repo にたどれないときは「コード確認不可」と書く。名前が似ているだけの repo は使わない
 
+## 手順 2-4: cask と第三者 tap の formula
+
+`check.sh` が出す `tap=`・`ファイル=`・`url=` を使い、`brew update` 後の手元の tap を読んで、承認を求めるときの材料にする。`check.sh` の upstream の compare も材料で、配る物がその repo のソースから作られたことは示さない。
+
+```bash
+# 手元に入っている formula と、tap の今の formula の差分（formula だけ）
+diff "$(brew --prefix <名前>)/.brew/<名前の末尾>.rb" "$(brew --repository <tap>)/<ファイル>"
+# tap のファイルの履歴
+git -C "$(brew --repository <tap>)" log -p -10 -- <ファイル>
+```
+
+手元に tap の clone が無い（homebrew/cask を API で使っている）ときは `https://github.com/Homebrew/homebrew-cask/commits/HEAD/<ファイル>` を読む。
+
 ## 手順 2-4: revision だけの更新と新しく入る依存
 
-- brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る。`check.sh` は、入っているバージョンか revision を入れた commit（revision 0 なら `url` を今のバージョンに変えた commit、N なら `revision N` を足した commit）までの patch を `check.md` に出す。その commit の時点の `.rb` のバージョンと revision が今のものと違えば先に進み、10 件で着かなければ「コード確認不可」
+- homebrew/core の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る。`check.sh` は、入っているバージョンか revision を入れた commit（revision 0 なら `url` を今のバージョンに変えた commit、N なら `revision N` を足した commit）までの patch を `check.md` に出す。その commit の時点の `.rb` のバージョンと revision が今のものと違えば先に進み、10 件で着かなければ「コード確認不可」
 - 新しく入る依存は比べる版が無いので、advisory、報道、署名と tap の formula の直近の commit を見て「コード確認不可」と書く

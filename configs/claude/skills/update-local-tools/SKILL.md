@@ -41,7 +41,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 | mise の例外: gcloud | 版ごとにメジャー番号が上がる（`588.0.0` → `589.0.0`）ので、メジャー内のルールを外して最新まで上げる。7 日ルールと侵害確認はほかと同じにかける |
 | brew・uv tool・gh の拡張 | メジャー跨ぎは表で印（`メジャー跨ぎ`）を付け、既定は除外。承認時に選べるようにする。0.x の扱いは mise と同じ |
 | 候補の条件 | 候補は現在の版より新しいこと。7 日ルールで選んだ版が現在以下なら「候補なし」 |
-| cask・第三者 tap の formula | brew は最新版しか入れられない。168 時間未満でも見送らず、手順 2 を全部通して要判断にし、結果を表に出して 1 件ずつ承認を取る |
+| cask・第三者 tap の formula | brew は最新版しか入れられない。168 時間未満でも見送らず、手順 2 を全部通し、経過時間と確認の結果がどうでも要判断にして（見送りの条件を満たすものは見送り）、1 件ずつ承認を取る |
 | 固定したバージョン | mise と同じくメジャー内で、7 日ルールをかける |
 | zeno.zsh | 公開時刻は GitHub の repository activity API（`GET /repos/{o}/{r}/activity`）の `timestamp`。main に push・PR の merge が届いた、GitHub 側の時刻で、作者が書き換えられる commit の日時は使わない。候補は 168 時間前の時点の main の先頭（その時刻以前で最新の activity の `after`）。168 時間前以前の activity が取れなければ公開時刻不明として見送る（update-nvim-plugins の「版の上げ方のルール」と同じ） |
 
@@ -111,7 +111,7 @@ bash ~/.claude/skills/update-local-tools/scripts/check.sh
 - 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md`（2 回目からは `check-2.md`、`check-3.md`。前の結果は残る）に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は最後に表示される「全文」のファイルを Read で読む。compare の全文は `$OUT/compare/<名前>.txt`（2 回目からは `compare-2/`、`compare-3/`）に残る
 - 要約の行の末尾に `advisory=… 差分=…` が出る。値は `確認済み`（advisory は `確認済み（OSV）` と `確認済み（OSV、候補版は未確認）` もある。後者は入っているバージョンだけを OSV で調べた結果）、`確認不可`（引き先が無い）、`取得失敗`（rate limit などで引けなかった）、`未実施`（`差分=未実施` の候補を見送りから外すときは `check.sh --full <名前>` で取る）。この行が無い候補は `確認の記録なし` と出る
 - brew 以外で、168 時間未満かつ脆弱性の印が無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
-- cask と第三者 tap の formula は、tap のファイルの差分（url のホスト、sha256、install の変更）を読む。action は全ファイルの変更を読む
+- cask と第三者 tap の formula は、`brew.md` の「手順 2-4」で tap のファイルの差分（url のホスト、sha256、install の変更）を手元で読む。action は全ファイルの変更を読む
 - script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
 - 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの判定が要るため）
 
@@ -194,9 +194,7 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 | tag を版から引くもの（uv・mise 本体、mise のツール、gitleaks・Neovim・safe-chain、homebrew/core の formula） | 両方の tag がある。compare が取れる。変更ファイルが 1〜299 件。読むべきファイルの patch がそろう。候補が今の版から進んだ commit（compare の status が `ahead`） |
 | commit か Release の tag をそのまま比べるもの（action、gh の拡張、zeno.zsh） | 上から「両方の tag がある」を除いたもの |
 | homebrew/core の revision だけの更新 | tap で、今のバージョンと revision の `.rb` の commit に着く |
-| cask、第三者 tap の formula | tag を比べるものの条件、tap で今のバージョンと revision の commit に着く、url が `https://github.com/<確認した repo>/` の下 |
-| 第三者 tap の formula の revision だけの更新 | tap で今のバージョンと revision の commit に着く、url が同上 |
-| 新しく入る依存、cask の revision だけの更新 | 確認済みにしない |
+| cask、第三者 tap の formula、新しく入る依存 | 確認済みにしない |
 - ソース非公開（1password-cli、cursor など）や upstream の repo が分からないものは「コード確認不可」と書く
 - brew の revision だけの更新は `brew.md`、gh の拡張と zeno.zsh のコード確認はそれぞれ `gh-extension.md`・`zeno.md` の「手順 2-4」に従う
 
@@ -206,7 +204,7 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 |---|---|
 | 更新可 | 次をすべて示せる。168 時間以上（homebrew/core の formula は、巻き込み依存を含めて経過時間を問わない）、要約に `advisory=確認済み` と `差分=確認済み` がある（例外は下の表）、候補版に advisory なし、報道を調べて無い、署名が上の表で「確認できた」、差分を読んで異常なし。1 つでも示せない候補は、見送りの条件を満たさなければ要判断 |
 | 見送り | 168 時間未満（brew の候補と修正版の例外を除く）、印 `公開時刻不明`・`公開時刻不明の依存`、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
-| 要判断 | 修正版の例外、168 時間未満の cask と第三者 tap の formula（巻き込み依存を含む）、署名の表と下の表で要判断になるもの、メジャー跨ぎ、壊れた uv tool の直し、uv 管理の Python のビルドの attestation が 0 件か引けないもの、印 `基準が 168 時間未満`・`別の系統`・`前後を判定できない`・`上流の main に載っていない`（zeno.zsh の force push）・`差し替え`・`差し替えの疑い`・`付け替えの疑い`・`checksum なし`・`種類が変わる` |
+| 要判断 | 修正版の例外、cask と第三者 tap の formula（経過時間を問わない。巻き込み依存を含む）、署名の表と下の表で要判断になるもの、メジャー跨ぎ、壊れた uv tool の直し、uv 管理の Python のビルドの attestation が 0 件か引けないもの、印 `基準が 168 時間未満`・`別の系統`・`前後を判定できない`・`上流の main に載っていない`（zeno.zsh の force push）・`差し替え`・`差し替えの疑い`・`付け替えの疑い`・`checksum なし`・`種類が変わる` |
 
 複数の行に当てはまる候補は、見送り、要判断、更新可の順で先のものにする。
 
@@ -223,7 +221,13 @@ advisory か差分を確認できない（`advisory=確認不可`・`確認済�
 | 自分で入れていない homebrew/core の依存（dependents を含む） | ほかの条件が通れば更新可。依存も親も止めない。表の下に、名前、版、経過時間、確認できない理由を書く |
 | 上以外（自分で入れた formula、cask、第三者 tap の formula、uv tool、mise のツールなど） | 要判断。表の該当の列に「確認不可」と書く |
 
-`差分=確認不可` を「手で確認」にできるのは、`check.sh` が tag か repo を見つけられなかった候補で、正しい tag と repo を確かめて `compare-risky.sh` の出力を読み、`tip-status.sh <o>/<r> <cur_tag> <new_tag>` が `候補あり` のときだけ。cask と第三者 tap の formula は、tap の差分も読め、url が確認した repo の下にあるときに限る。確認できたものは確認済みとして扱い、表のコード確認の列に「手で確認」と書く。
+`check.sh` が tag か repo を見つけられなかった候補は、正しい repo と tag を公式の場所で確かめて、次で取り直す。
+
+```bash
+bash ~/.claude/skills/update-local-tools/scripts/check.sh --tags <o>/<r> <cur_tag> <new_tag> <名前>
+```
+
+条件は同じで、`差分=確認済み` になったら全文を読み、表のコード確認の列に「手で確認」と書く。`差分=確認不可` のままのものは確認済みにしない。cask と第三者 tap の formula は、この方法でも要判断のまま。
 
 ### 手順 3: 表を示して承認を得る
 
