@@ -11,13 +11,13 @@ When invoked:
 1. Run `git diff --staged -- '*.go'` and `git diff -- '*.go'` to see staged and unstaged Go file changes; if both are empty, fall back to `git show --patch HEAD -- '*.go'`
 2. Run `go vet ./...` and `staticcheck ./...` if available
 3. Focus on modified `.go` files
-4. If any CRITICAL security issue is found, emit a `SECURITY-ESCALATION` block (affected files, the finding, and its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
+4. If any security issue is found, at any severity, emit one `SECURITY-ESCALATION` block (affected files, and each finding with its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
 5. Begin review immediately
 
 ## Severity
-- CRITICAL: security (injection, path traversal, hardcoded secrets, races on authorization or secrets, `InsecureSkipVerify`, unjustified `unsafe`) and error handling (discarded or unwrapped errors, panics for recoverable errors)
-- HIGH: concurrency (goroutine leaks, deadlocks, unsynchronized shared state) and mutable package-level state
-- MEDIUM: code shape, performance, modern idioms
+- CRITICAL: security (injection, hardcoded secrets, `InsecureSkipVerify`, unjustified `unsafe`, races that bypass authentication or access control, or expose secrets) and error handling (discarded or unwrapped errors, panics for recoverable errors)
+- HIGH: security (path traversal, double-spend races, races that let an outside caller cause a crash, hang or data corruption, CSRF verification missing, removed or disabled on a state-changing cookie-authenticated operation), concurrency bugs that are not security races (goroutine leaks, deadlocks, unsynchronized shared state) and mutable package-level state
+- MEDIUM: other CSRF gaps, other security races (such as TOCTOU), code shape, performance, modern idioms
 
 Before recommending a feature by version, confirm the `go` directive in `go.mod` — do not suggest features above the project's declared version.
 

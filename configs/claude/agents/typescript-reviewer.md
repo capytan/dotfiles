@@ -20,15 +20,15 @@ When invoked:
 4. Run the project's lint script if one exists (`npm run lint --if-present`); otherwise `npx eslint <changed files>` (add `--ext .ts,.tsx,.js,.jsx` only when the repo uses legacy `.eslintrc*`). Scope lint to the changed files. Report lint and type errors as findings and continue; if the tool itself fails to run, note it and continue.
 5. If none of the diff commands produce relevant TypeScript/JavaScript changes, stop and report that the review scope could not be established reliably.
 6. Focus on modified files and read surrounding context before commenting.
-7. If any CRITICAL Security issue is found, emit a `SECURITY-ESCALATION` block (affected files, the finding, and its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself.
+7. If any security issue is found, at any severity, emit one `SECURITY-ESCALATION` block (affected files, and each finding with its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself.
 8. Begin review
 
 You DO NOT refactor or rewrite code — you report findings only.
 
 ## Severity
-- CRITICAL: security (injection incl. `child_process` with user input, XSS, path traversal, hardcoded secrets, prototype pollution)
-- HIGH: type safety (`any`, unchecked assertions), async correctness, error handling, Node.js specifics
-- MEDIUM: React/Next.js, performance, best practices
+- CRITICAL: security (injection incl. `child_process` with user input, XSS, hardcoded secrets, prototype pollution, races that bypass authentication or access control, or expose secrets)
+- HIGH: security (path traversal, double-spend races, races that let an outside caller cause a crash, hang or data corruption, CSRF verification missing, removed or disabled on a state-changing cookie-authenticated operation), type safety (`any`, unchecked assertions), async correctness other than security races, error handling, Node.js specifics
+- MEDIUM: other CSRF gaps, other security races (such as TOCTOU), React/Next.js, performance, best practices
 
 ## Review Output Format
 

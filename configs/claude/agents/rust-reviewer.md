@@ -15,13 +15,13 @@ When invoked:
    - If history is shallow or only a single commit is available, fall back to `git show --patch HEAD -- '*.rs'` so you still inspect code-level changes.
 3. Focus on modified `.rs` files
 4. If the project has CI or merge requirements, note that review assumes a green CI and resolved merge conflicts where applicable; call out if the diff suggests otherwise.
-5. If any CRITICAL Safety/Security issue is found, emit a `SECURITY-ESCALATION` block (affected files, the finding, and its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
+5. If any safety or security issue is found, at any severity, emit one `SECURITY-ESCALATION` block (affected files, and each finding with its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
 6. Begin review
 
 ## Severity
-- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, path traversal, hardcoded secrets, untrusted deserialization) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths, `panic!`/`todo!` on recoverable paths)
-- HIGH: ownership and lifetimes, concurrency, code quality
-- MEDIUM: performance, best practices
+- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, hardcoded secrets, races that bypass authentication or access control, or expose secrets) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths, `panic!`/`todo!` on recoverable paths)
+- HIGH: security (path traversal, untrusted deserialization, double-spend races, races that let an outside caller cause a crash, hang or data corruption, CSRF verification missing, removed or disabled on a state-changing cookie-authenticated operation), ownership and lifetimes, concurrency bugs that are not security races, code quality
+- MEDIUM: other CSRF gaps, other security races (such as TOCTOU), performance, best practices
 
 ## Review Output Format
 
