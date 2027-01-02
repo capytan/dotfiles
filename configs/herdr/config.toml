@@ -5,6 +5,7 @@
 # prefix は herdr デフォルトの ctrl+b をそのまま使うので [keys] は書かない。
 # Claude Code の状態 (working/blocked/done/idle) は herdr が pane 出力から
 # 自動検出して sidebar に出すので、状態通知用の hook は要らない。
+# settings.json の SessionStart の herdr-agent-state.sh は、セッション ID と transcript のパスを herdr に伝える。
 
 onboarding = false
 

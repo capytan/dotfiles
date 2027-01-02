@@ -52,14 +52,14 @@ allowed-tools: Bash(command python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py 
 command python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py --spacing none --type "PR の本文" path/to/file.md
 ```
 
-貼られた文や直前の返答が対象のときは、先に Write ツールで `/tmp/gemini-proofread-input.md` に書き出してから、そのパスを渡す。Bash のヒアドキュメントで渡すと、本文に `rm -rf` などの文字列があったとき PreToolUse の hook に止められる。
+貼られた文や直前の返答が対象のときは、先に Write ツールで `$TMPDIR` の下の `gemini-proofread-input.md` に書き出してから、そのパスを渡す（Write は変数を展開しないので、`echo "$TMPDIR"` で確かめた絶対パスを使う）。Bash のヒアドキュメントで渡すと、本文に `rm -rf` などの文字列があったとき PreToolUse の hook に止められる。
 
 終わり方:
 - exit 0: クリップボードに入れ、文字数と対象の文章の頭を stdout に出す
 - exit 2: 文章が空か、区切りの `<<<本文ここまで>>>` を含んでいる。クリップボードは変えない
 - exit 3: 認証情報らしい文字列か「極秘」を見つけた。クリップボードは変えない。stderr に出た行を示して手順 2 に戻る
 
-`/tmp/gemini-proofread-input.md` に書き出したときは、exit のコードに関わらず、スクリプトが終わったら `rm -f /tmp/gemini-proofread-input.md` で消す。校正する本文が `/tmp` に残らないようにするため。
+書き出したファイルは消さずに `$TMPDIR` に残す。`rm` は settings の ask で確認が出るため。
 
 ### 5. 会話に短く示す
 
