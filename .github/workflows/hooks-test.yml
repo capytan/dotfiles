@@ -64,3 +64,8 @@ jobs:
         env:
           HOOK_BASH: ${{ matrix.hook_bash }}
         run: bash configs/claude/hooks/test-session-end-usage.sh
+
+      - name: Run worktree hook tests
+        env:
+          HOOK_BASH: ${{ matrix.hook_bash }}
+        run: bash configs/claude/hooks/test-worktree-git-wt.sh
