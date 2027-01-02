@@ -19,8 +19,9 @@ TEXT='\033[38;2;205;214;244m'    # #cdd6f4
 DIM='\033[38;2;127;132;156m'     # #7f849c
 RESET='\033[0m'
 
-# jq が使えるか確認
-if ! command -v jq &>/dev/null; then
+# PATH の jq は mise の shim だと開いたプロジェクトの mise.toml が選んだ版になるので、hook と同じ探し方を使う
+. "$(dirname "$0")/hooks/lib-hook-common.sh"
+if [ -z "${JQ_BIN-}" ]; then
     echo "[Claude] (jq not found)"
     exit 0
 fi
