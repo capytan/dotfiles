@@ -51,25 +51,33 @@ _compiled_patterns = [(re.compile(p), label) for p, label in SECRET_PATTERNS]
 
 def scan_secrets(text: str) -> list[tuple[int, int, str]]:
     """テキスト内のクレデンシャル・シークレットの位置と種類を返す"""
-    return [
-        (match.start(), match.end(), label)
-        for pattern, label in _compiled_patterns
-        for match in pattern.finditer(text)
-    ]
+    spans = []
+    for pattern, label in _compiled_patterns:
+        # finditer は重なる一致を返さず、前の一致がキー名まで消費すると後ろの値が漏れる
+        match = pattern.search(text)
+        while match:
+            spans.append((match.start(), match.end(), label))
+            match = pattern.search(text, match.start() + 1)
+    return spans
 
 
-def redact(text: str) -> str:
-    """検出した文字列を置き換える。切り詰めると一致しなくなるので、切り詰める前の全文に使う"""
+def redact_with_types(text: str) -> tuple[str, list[str]]:
+    """検出した文字列を置き換え、検出した種類と一緒に返す。切り詰めると一致しなくなるので、切り詰める前の全文に使う"""
+    found = sorted(scan_secrets(text))
     # 1 つずつ置き換えると、重なる別のパターンが一致しなくなって残りが出るので、範囲をまとめる
     spans = []
-    for start, end, label in sorted(scan_secrets(text)):
+    for start, end, label in found:
         if spans and start < spans[-1][1]:
             spans[-1][1] = max(spans[-1][1], end)
         else:
             spans.append([start, end, label])
     for start, end, label in reversed(spans):
         text = f"{text[:start]}[REDACTED:{label}]{text[end:]}"
-    return text
+    return text, list(dict.fromkeys(label for _, _, label in found))
+
+
+def redact(text: str) -> str:
+    return redact_with_types(text)[0]
 
 
 def get_appdata_path() -> Path:
@@ -859,10 +867,10 @@ def main():
     secret_warnings = []
     for source in sources:
         for msg in source["messages"]:
-            redacted = redact(msg["text"])
+            redacted, types = redact_with_types(msg["text"])
             # パスは "/" を含む秘密が分割されないように、伏せてから末尾の名前にする
             msg["project"] = Path(redact(msg["project"])).name
-            for _, _, label in scan_secrets(msg["text"]):
+            for label in types:
                 secret_warnings.append({
                     "tool": source["tool"],
                     "project": msg["project"],

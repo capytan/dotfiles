@@ -18,6 +18,20 @@ def write_jsonl(path, entries):
     path.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
 
 
+def collect(prompts):
+    with tempfile.TemporaryDirectory() as home:
+        write_jsonl(Path(home) / ".claude/history.jsonl", [
+            {"display": text, "timestamp": 1_000 + i, "project": "/work/demo", "sessionId": "h"}
+            for i, text in enumerate(prompts)
+        ])
+        env = {"HOME": home, "TMPDIR": home, "PATH": os.environ["PATH"]}
+        run = subprocess.run(
+            [sys.executable, str(SCRIPT), "--days", "0"],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        return Path(run.stdout.strip()).read_text(encoding="utf-8")
+
+
 class RedactionTests(unittest.TestCase):
     def test_no_secret_remains_in_output(self):
         # push protection と gitleaks に止められないように、偽のキーは実行時に組み立てる
@@ -67,6 +81,18 @@ class RedactionTests(unittest.TestCase):
             # 切り詰めや部分一致で残る断片も検出するために、両端で比べる
             self.assertNotIn(secret[:8], output)
             self.assertNotIn(secret[-8:], output)
+
+    def test_value_after_an_overlapping_match_is_redacted(self):
+        # 値が空の行の次に、別のキーと値が続くと、同じパターンの一致が重なる
+        output = collect([
+            "to" + "ken:\npass" + "word: FAKE-first-value",
+            "sec" + "ret:\n  pass" + "word: FAKE-second-value",
+        ])
+        self.assertNotIn("FAKE-", output)
+
+    def test_one_warning_per_message_and_type(self):
+        output = collect(["to" + "ken=FAKE\n" + "to" + "ken=FAKE"])
+        self.assertEqual(len(json.loads(output)["secret_warnings"]), 1)
 
 
 if __name__ == "__main__":
