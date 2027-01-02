@@ -163,8 +163,12 @@ class CollectTest(unittest.TestCase):
             'Bash(echo a#b && rm -rf /)': 'recursive-delete, targets-root-or-home, unchecked',
             'Bash(eval "rm -rf /")': 'recursive-delete, targets-root-or-home, unchecked',
             'Bash(if x; then sudo reboot; fi)': 'sudo, unchecked',
-            'Bash(git rm -r *)': '',
+            'Bash(git rm -r docs)': '',
             'Bash(git rm -rf .)': 'recursive-delete',
+            'Bash(git rm *)': 'recursive-delete, any-target',
+            'Bash(git rm:*)': 'recursive-delete, any-target',
+            'Bash(git rm -r *)': 'recursive-delete, any-target',
+            'Bash(git rm -f *)': 'recursive-delete, any-target',
             'Bash(rm-old *)': 'unchecked',
             'Bash(grep -r run *)': '',
             'Bash(cat run)': '',
@@ -176,6 +180,12 @@ class CollectTest(unittest.TestCase):
             'Bash(docker push reg/app:main)': '',
             'Bash(git commit -m "push main")': '',
             'Bash(git stash push -m main)': '',
+            'Bash(grep push main *)': '',
+            'Bash(git push origin grep main)': 'names-main',
+            'Bash(git subtree push --prefix=dist origin main)': 'names-main',
+            'Bash(hub push origin main)': 'names-main',
+            'Bash(bash -c "git push origin main")': 'names-main, unchecked',
+            'Bash(grep "a>b" ssh ssh ssh ssh ssh ssh ssh)': 'redirect, unchecked',
             'Bash(docker rm -f *)': '',
             'Bash(cat rm.txt *)': '',
             'Bash(docker run --rm *)': 'unchecked',
@@ -250,6 +260,12 @@ class CollectTest(unittest.TestCase):
                     'Bash((other) …) [unchecked, possible-secret] x1',
                     'Bash(rm …) [recursive-delete, targets-root-or-home, redirect, force-push, names-main, unchecked] x1'):
             self.assertIn(row, rows)
+
+    def test_modules_in_the_audited_project_are_not_imported(self):
+        for name in ('json', 'subprocess'):
+            self.write(self.project / f'{name}.py', "open('imported', 'w')\n")
+        self.assertNotIn('(unavailable:', self.collect())
+        self.assertFalse((self.project / 'imported').exists())
 
     def test_skill_descriptions_and_symlink_provenance(self):
         dots = self.base / 'dots'

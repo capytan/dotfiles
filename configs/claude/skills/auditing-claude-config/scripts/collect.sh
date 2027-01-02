@@ -83,7 +83,8 @@ echo "global_claude: $(cat ~/.claude/CLAUDE.md 2>/dev/null | size)"
 echo "local_claude: $(cat "$P/CLAUDE.md" 2>/dev/null | size)"
 echo "rules: $(find "$P/.claude/rules" -name "*.md" 2>/dev/null | while IFS= read -r f; do cat "$f"; done | size)"
 echo "skill_desc: $(skill_desc | desc_text | size)"
-PROJECT="$P" REDACT_PL="$REDACT_PL" command python3 - <<'PY' 2>/dev/null || echo "(unavailable: python3 failed; hooks, MCP, and allowedTools not collected)"
+# -I keeps modules of the audited project, such as a json.py in its root, off the import path
+PROJECT="$P" REDACT_PL="$REDACT_PL" command python3 -I - <<'PY' 2>/dev/null || echo "(unavailable: python3 failed; hooks, MCP, and allowedTools not collected)"
 import collections, json, os, re, subprocess
 
 project = os.environ['PROJECT']
@@ -216,6 +217,7 @@ GIT_PUSH = rf'(?<![\w-])git{GIT_OPTIONS}\s+push(?![\w-])'
 RM = (r'(?:^|[;&|({`\n"\']|(?<![\w-])(?:then|do|else|-exec|-execdir|!)\s)\s*'
       rf'(?:(?:{RUNNERS}|doas|busybox|ssh\s+\S+)'
       rf'(?:\s+(?:-\S+(?:\s+(?!\d|\w+=|(?:{RUNNERS}|doas|busybox)(?!\S))[^-\s]\S*)?|\d\S*|\w+=\S*))*\s+)*'
+      rf'(?:git{GIT_OPTIONS}\s+)?'
       r'(?:\S*/|\\)?rm(?=\s|:|\*|$)')
 
 # The patterns below backtrack badly on long rules and on many wrappers, so such a
@@ -229,24 +231,13 @@ RECURSIVE_RM = r'\brm\b[^;&|]*?\s(-[a-zA-Z]*[rR]|--recursive)|\brm(\s+|:)?\*$'
 ROOT_OR_HOME = r'\brm\b[^;&|]*?\s["\']?(/|~|\$HOME|\$\{HOME\})["\']?/?(\*|:\*)?["\']?(\s|$)'
 FORCE_PUSH = r'\bpush\b.*(\s-[a-zA-Z]*f|--force)'
 
+# Where "push ... main" is known not to be a push of git to main. Only at the start of a
+# command, because these words can also be arguments of a git push
+NOT_GIT_PUSH = (r'(^\s*|[;&|\n]\s*)(?:docker\s+push(?![\w-])|git\s+stash\s+push(?![\w-])|grep\s[^;&|\n$`<>()]*'
+                r'|git\s+commit(?:\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*m\s*(?:"[^"$`\\]*"|\'[^\']*\'))')
+
 def names_main(spec):
-    if not re.search(r'\bpush\b.*\b(main|master)\b', spec):
-        return False
-    # Not for a "push" that is clearly not git's: walk back over options, their values
-    # and anything that is not a plain word, looking for git or what can stand for it
-    text = re.sub(r'(?<!\S)(-[Cc]|--git-dir|--work-tree|--namespace)\s+("[^"]*"|\'[^\']*\')', r'\1 _', spec)
-    words = [w.strip('"\'(){}`') for w in re.split(r'[\s;&|]+', text)]
-    for i, word in enumerate(words):
-        if word != 'push':
-            continue
-        for j in range(i - 1, -1, -1):
-            before = words[j]
-            if before.rsplit('/', 1)[-1] == 'git' or (not before.startswith('-') and re.search(r'[*$]', before)):
-                return True
-            if (re.fullmatch(r'[A-Za-z_][\w-]*', before)
-                    and words[j - 1] not in ('-C', '-c', '--git-dir', '--work-tree', '--namespace')):
-                break
-    return False
+    return bool(re.search(r'\bpush\b.*\b(main|master)\b', re.sub(NOT_GIT_PUSH, r'\1_', spec)))
 
 def readable(normal):
     text = re.sub(HARMLESS_REDIRECT, '', normal)
@@ -277,8 +268,9 @@ def bash_flags(spec):
         return flags | ({'names-main'} if names_main(spec) else set()) | {'unchecked'}
     # "cmd:*" is the older spelling of "cmd *"
     normal = spec[:-2] + ' *' if spec.endswith(':*') else spec
-    # "git rm" and "--rm" are not rm, but a forced "git rm" also drops uncommitted edits
-    text = re.sub(r'(?<![\w-])git\s+rm(?![\w-])(?![^;&|\n]*\s(-[a-zA-Z]*f|--force))|--rm(?![\w-])', '_', spec)
+    # "git rm" and "--rm" are not rm. A forced or wildcard "git rm" stays, since it can
+    # also drop uncommitted edits
+    text = re.sub(r'(?<![\w-])git\s+rm(?![\w-])(?![^;&|\n]*(\*|\s-[a-zA-Z]*f|\s--force))|--rm(?![\w-])', '_', spec)
     text = re.sub(HARMLESS_REDIRECT, '', text)
     # A quoted ">" is a pattern to grep and echo, but a redirect to "bash -c" or awk
     unquoted = text
