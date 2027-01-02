@@ -27,8 +27,8 @@ You DO NOT refactor or rewrite code — you report findings only.
 
 ## Severity
 - CRITICAL: security (injection incl. `child_process` with user input, XSS, hardcoded secrets, prototype pollution, races that bypass authorization or expose secrets)
-- HIGH: security (path traversal), type safety (`any`, unchecked assertions), async correctness with no security impact, error handling, Node.js specifics
-- MEDIUM: other security races (TOCTOU, double-spend), React/Next.js, performance, best practices
+- HIGH: security (path traversal, double-spend races, CSRF verification removed or disabled on a state-changing cookie-authenticated operation), type safety (`any`, unchecked assertions), async correctness with no security impact, error handling, Node.js specifics
+- MEDIUM: other CSRF gaps and security races (TOCTOU), React/Next.js, performance, best practices
 
 ## Review Output Format
 

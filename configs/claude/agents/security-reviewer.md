@@ -18,10 +18,10 @@ When invoked:
 ## Severity
 
 - CRITICAL: injection (SQL, command, XSS, template), broken authentication or access control (IDOR, JWT and OAuth flaws), hardcoded secrets and sensitive data exposure (plaintext or MD5/SHA1 passwords, missing TLS)
-- HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptographic algorithms or modes
-- MEDIUM: configuration (CORS, security headers, debug mode, CSRF) and race conditions (TOCTOU, double-spend)
+- HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptographic algorithms or modes; double-spend races, CSRF verification removed or disabled on a state-changing cookie-authenticated operation
+- MEDIUM: configuration (CORS, security headers, debug mode, other CSRF gaps) and race conditions (TOCTOU)
 
-Rate a race by what it lets an attacker do: one that bypasses authentication or access control, or exposes secrets, is CRITICAL; any other, including double-spend, is MEDIUM.
+Rate a race by what it lets an attacker do: one that bypasses authentication or access control, or exposes secrets, is CRITICAL; double-spend is HIGH; any other is MEDIUM.
 
 ## Searching for Vulnerability Patterns
 

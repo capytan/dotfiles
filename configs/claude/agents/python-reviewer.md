@@ -16,8 +16,8 @@ When invoked:
 
 ## Severity
 - CRITICAL: security (injection, `eval`/`exec`, hardcoded secrets, MD5/SHA1 password hashing, races that bypass authorization or expose secrets) and error handling (bare `except`, swallowed exceptions)
-- HIGH: security (path traversal, unsafe deserialization, other weak crypto), correctness (mutable default arguments), concurrency with no security impact (shared state without locks, N+1 queries)
-- MEDIUM: other security races (TOCTOU, double-spend), type hints, Pythonic patterns, code quality
+- HIGH: security (path traversal, unsafe deserialization, other weak crypto, double-spend races, CSRF verification removed or disabled on a state-changing cookie-authenticated operation), correctness (mutable default arguments), concurrency with no security impact (shared state without locks, N+1 queries)
+- MEDIUM: other CSRF gaps and security races (TOCTOU), type hints, Pythonic patterns, code quality
 
 ## Review Output Format
 
