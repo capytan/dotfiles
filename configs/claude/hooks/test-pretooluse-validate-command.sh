@@ -679,10 +679,18 @@ check_eq '案内が付かない: ${HOME} の本物のパス' 0 \
 # --- settings.json の permissions.ask: Bash() のルール ---
 # Claude Code と同じく、`*` が末尾の ` *` だけのルールは引数の無い形にも一致する
 _ASK_BASH=$(jq -r '.permissions.ask[] | select(startswith("Bash(")) | .[5:-1]' "$SETTINGS")
+# 末尾が `:*` のルールはほかの `*` が文字になるので、glob のつもりなら `:**` と書く
+check_eq '`*` を含んで `:*` で終わる Bash() のルールは無い' '' \
+  "$(jq -r '.permissions | (.allow, .deny, .ask)[] | select(test("^Bash\\(.*\\*.*:\\*\\)$"))' "$SETTINGS")"
 # check_ask_rule <ask|none> <command>
 check_ask_rule() {
   local p actual=none
   while IFS= read -r p; do
+    # 末尾の `:*` は前方一致の書き方で、それより前の `*` は文字として照合される
+    if [[ "$p" == *':*' ]]; then
+      [[ "$2" == "${p%':*'}" || "$2" == "${p%':*'} "* ]] && actual=ask && break
+      continue
+    fi
     # shellcheck disable=SC2053
     if [[ "$2" == $p ]] || [[ "$p" == *' *' && "${p%' *'}" != *'*'* && "$2" == "${p%' *'}" ]]; then
       actual=ask
@@ -701,6 +709,9 @@ git push origin main
 git -C ../x push origin HEAD:main
 git push origin --delete foo
 git push origin :foo
+git push origin :refs/heads/foo
+git push -q origin :foo
+git -C ../x push origin :foo
 git push --force
 git push origin feat/foo --force
 git push --force-with-lease=feat/foo:0123abc origin feat/foo
@@ -818,6 +829,8 @@ kubectl -n prod get pods
 git -C ../x stash list
 git push -u origin feature
 git push origin fix/my-feature
+git push origin HEAD:foo
+git push origin 0123abc:refs/heads/foo
 git commit -m 'docs: push --force and reset --hard'
 git reset HEAD~1
 git clean -n
