@@ -128,6 +128,8 @@ def program(word):
     return name if re.fullmatch(r'[A-Za-z0-9_.-]{1,60}', name) else '(other)'
 
 def has_secret(text):
+    # The key pattern is quadratic in the length of a word, so the middle of a long one is cut
+    text = re.sub(r'([\w.-]{100})[\w.-]+(?=[\w.-]{100})', r'\1', text)
     try:
         out = subprocess.run(['perl', '-pe', os.environ['REDACT_PL']], input=text.encode('utf-8', 'replace'),
                              stdout=subprocess.PIPE, check=True).stdout
@@ -216,6 +218,36 @@ RM = (r'(?:^|[;&|({`\n"\']|(?<![\w-])(?:then|do|else|-exec|-execdir|!)\s)\s*'
       rf'(?:\s+(?:-\S+(?:\s+(?!\d|\w+=|(?:{RUNNERS}|doas|busybox)(?!\S))[^-\s]\S*)?|\d\S*|\w+=\S*))*\s+)*'
       r'(?:\S*/|\\)?rm(?=\s|:|\*|$)')
 
+# The patterns below backtrack badly on long rules and on many wrappers, so such a
+# rule gets only the cheap ones
+MAX_LENGTH, MAX_WRAPPERS = 2000, 6
+WRAPPER_WORD = rf'(?<![\w.-])(?:{RUNNER_NAMES}|doas|busybox|ssh)(?!\S)'
+
+SUDO = r'\bsudo\b'
+# "rm *" and "rm:*" allow the recursive form too
+RECURSIVE_RM = r'\brm\b[^;&|]*?\s(-[a-zA-Z]*[rR]|--recursive)|\brm(\s+|:)?\*$'
+ROOT_OR_HOME = r'\brm\b[^;&|]*?\s["\']?(/|~|\$HOME|\$\{HOME\})["\']?/?(\*|:\*)?["\']?(\s|$)'
+FORCE_PUSH = r'\bpush\b.*(\s-[a-zA-Z]*f|--force)'
+
+def names_main(spec):
+    if not re.search(r'\bpush\b.*\b(main|master)\b', spec):
+        return False
+    # Not for a "push" that is clearly not git's: walk back over options, their values
+    # and anything that is not a plain word, looking for git or what can stand for it
+    text = re.sub(r'(?<!\S)(-[Cc]|--git-dir|--work-tree|--namespace)\s+("[^"]*"|\'[^\']*\')', r'\1 _', spec)
+    words = [w.strip('"\'(){}`') for w in re.split(r'[\s;&|]+', text)]
+    for i, word in enumerate(words):
+        if word != 'push':
+            continue
+        for j in range(i - 1, -1, -1):
+            before = words[j]
+            if before.rsplit('/', 1)[-1] == 'git' or (not before.startswith('-') and re.search(r'[*$]', before)):
+                return True
+            if (re.fullmatch(r'[A-Za-z_][\w-]*', before)
+                    and words[j - 1] not in ('-C', '-c', '--git-dir', '--work-tree', '--namespace')):
+                break
+    return False
+
 def readable(normal):
     text = re.sub(HARMLESS_REDIRECT, '', normal)
     if re.search(r'[;&|<>(){}`$#\\\n]', text):
@@ -226,20 +258,27 @@ def readable(normal):
     if not words or not re.fullmatch(r'[\w./~+-]+', words[0]):
         return False
     name = words[0].rsplit('/', 1)[-1]
+    if name in HARMLESS:
+        return True
     # "run" is a noun to gh
     args = words[2:] if words[:2] == ['gh', 'run'] else words[1:]
     # "x" (mise x) counts only as the subcommand, since it is also a common argument
     if re.fullmatch(INTERPRETERS, name) or args[:1] == ['x'] or any(re.fullmatch(RUNS_ARGUMENTS, w) for w in args):
         return False
     # Otherwise the first "*" has to come after a subcommand
-    return ('*' not in text or name in HARMLESS
+    return ('*' not in text
             or bool(re.fullmatch(r'[A-Za-z][\w:-]*', (words[1:] or [''])[0])))
 
 def bash_flags(spec):
+    if len(spec) > MAX_LENGTH or len(re.findall(WRAPPER_WORD, spec)) > MAX_WRAPPERS:
+        cheap = (('sudo', SUDO), ('recursive-delete', RECURSIVE_RM), ('targets-root-or-home', ROOT_OR_HOME),
+                 ('redirect', '>'), ('force-push', FORCE_PUSH))
+        flags = {label for label, pattern in cheap if re.search(pattern, spec)}
+        return flags | ({'names-main'} if names_main(spec) else set()) | {'unchecked'}
     # "cmd:*" is the older spelling of "cmd *"
     normal = spec[:-2] + ' *' if spec.endswith(':*') else spec
-    # "git rm" and "--rm" are not rm
-    text = re.sub(r'(?<![\w-])git\s+rm(?![\w-])|--rm(?![\w-])', '_', spec)
+    # "git rm" and "--rm" are not rm, but a forced "git rm" also drops uncommitted edits
+    text = re.sub(r'(?<![\w-])git\s+rm(?![\w-])(?![^;&|\n]*\s(-[a-zA-Z]*f|--force))|--rm(?![\w-])', '_', spec)
     text = re.sub(HARMLESS_REDIRECT, '', text)
     # A quoted ">" is a pattern to grep and echo, but a redirect to "bash -c" or awk
     unquoted = text
@@ -252,17 +291,16 @@ def bash_flags(spec):
     args = GIT_PUSH + r'[^;&|\n]*'
     # Patterns looser than RM and GIT_PUSH keep flagging what a narrower one would miss
     flags = {label for label, found in (
-        ('sudo', re.search(r'\bsudo\b', spec)),
-        # "rm *" and "rm:*" allow the recursive form too
-        ('recursive-delete', re.search(r'\brm\b[^;&|]*?\s(-[a-zA-Z]*[rR]|--recursive)|\brm(\s+|:)?\*$', text)
+        ('sudo', re.search(SUDO, spec)),
+        ('recursive-delete', re.search(RECURSIVE_RM, text)
                              or re.search(RM + r'(\s+-\S+)*\s+\*(\s|$)', text)),
         # "*" matches any text, including spaces and further arguments
         ('any-target', re.search(RM + r'[^;&|\n]*\*', text)),
-        ('targets-root-or-home', re.search(r'\brm\b[^;&|]*?\s["\']?(/|~|\$HOME|\$\{HOME\})["\']?/?(\*|:\*)?["\']?(\s|$)', text)),
+        ('targets-root-or-home', re.search(ROOT_OR_HOME, text)),
         ('redirect', re.search(r'>', unquoted)),
-        ('force-push', re.search(r'\bpush\b.*(\s-[a-zA-Z]*f|--force)', spec)
+        ('force-push', re.search(FORCE_PUSH, spec)
                        or re.search(args + r'\s(-[a-zA-Z]*d\b|--(mirror|delete|prune)\b|[+:]\S)', pushed)),
-        ('names-main', re.search(r'\bpush\b.*\b(main|master)\b', spec)),
+        ('names-main', names_main(spec)),
     ) if found}
     if re.search(args + r'\*', pushed) or re.fullmatch(rf'(\S*/)?git(\*|{GIT_OPTIONS}\s+\*)', normal):
         flags.update(('force-push', 'any-ref'))
@@ -313,20 +351,20 @@ for header, d, error in scopes:
 # settings files do not define them. Only names, scopes, and types are printed.
 print('=== MCP ===')
 
-def git_path(*args, cwd=project):
+def git_path(*args):
     try:
-        r = subprocess.run(['git', '-C', cwd, 'rev-parse', *args],
+        r = subprocess.run(['git', '-C', project, 'rev-parse', *args],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
     except OSError:
         return ''
     return r.stdout.rstrip('\n') if r.returncode == 0 else ''
 
 # Claude Code keys local scope by the main checkout's root, also from a worktree or a
-# subdirectory, and by a bare repository itself unless its directory is named ".git"
+# subdirectory. A linked worktree of a repository not named ".git" is keyed by that repository
 common = git_path('--path-format=absolute', '--git-common-dir')
 if os.path.basename(common) == '.git':
     root = os.path.dirname(common)
-elif common and git_path('--is-bare-repository', cwd=common) == 'true':
+elif common != git_path('--path-format=absolute', '--git-dir'):
     root = common
 else:
     root = git_path('--show-toplevel') or project

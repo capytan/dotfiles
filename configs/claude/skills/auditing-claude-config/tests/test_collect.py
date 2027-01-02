@@ -31,8 +31,8 @@ class CollectTest(unittest.TestCase):
         subprocess.run(['git', '-C', str(cwd), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args],
                        env=self.env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def collect(self, cwd=None):
-        run = subprocess.run([BASH, SCRIPT], cwd=str(cwd or self.project), env=self.env,
+    def collect(self, cwd=None, timeout=None):
+        run = subprocess.run([BASH, SCRIPT], cwd=str(cwd or self.project), env=self.env, timeout=timeout,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, check=True)
         path = re.search(r'^output: (.*)$', run.stdout, re.M).group(1)
         # Bytes, so that a CRLF the script lets through is still there
@@ -122,14 +122,24 @@ class CollectTest(unittest.TestCase):
         seed.mkdir()
         self.git(seed, 'init', '-q')
         self.git(seed, 'commit', '-q', '--allow-empty', '-m', 'i')
+        def keyed_by(key, cwd):
+            self.write(self.home / '.claude.json',
+                       {'projects': {str(self.base / key): {'mcpServers': {'keyed': {'command': 'x'}}}}})
+            self.assertIn('server=keyed scope=local', self.collect(self.base / cwd))
+
         # A bare directory named ".git" is keyed by its parent
         for name, key in (('.bare', 'b0/.bare'), ('.git', 'b1')):
             top = self.base / key.split('/')[0]
             self.git(self.base, 'clone', '-q', '--bare', str(seed), str(top / name))
             self.git(top / name, 'worktree', 'add', '-q', str(top / 'wt'), '-b', 'wt')
-            self.write(self.home / '.claude.json',
-                       {'projects': {str(self.base / key): {'mcpServers': {'keyed': {'command': 'x'}}}}})
-            self.assertIn('server=keyed scope=local', self.collect(top / 'wt'))
+            keyed_by(key, top / 'wt')
+        # Outside a linked worktree the directory that points at the repository is the key
+        self.write(self.base / 'b0' / '.git', 'gitdir: ./.bare\n')
+        keyed_by('b0', 'b0')
+        self.git(self.base, 'clone', '-q', f'--separate-git-dir={self.base / "gd"}', str(seed), str(self.base / 'sep'))
+        self.git(self.base / 'sep', 'worktree', 'add', '-q', str(self.base / 'sepwt'), '-b', 'wt')
+        keyed_by('sep', 'sep')
+        keyed_by('gd', 'sepwt')
 
     def test_allowed_directories_are_printed_as_kinds(self):
         paths = [str(self.base), 'a\0b', '/a\0b', str(self.home)]
@@ -154,6 +164,18 @@ class CollectTest(unittest.TestCase):
             'Bash(eval "rm -rf /")': 'recursive-delete, targets-root-or-home, unchecked',
             'Bash(if x; then sudo reboot; fi)': 'sudo, unchecked',
             'Bash(git rm -r *)': '',
+            'Bash(git rm -rf .)': 'recursive-delete',
+            'Bash(rm-old *)': 'unchecked',
+            'Bash(grep -r run *)': '',
+            'Bash(cat run)': '',
+            'Bash(awk "NR>1" f)': 'redirect, unchecked',
+            'Bash(grep x && bash -c "a>b")': 'redirect, unchecked',
+            'Bash(git -C /x push *)': 'force-push, any-ref, unchecked',
+            'Bash(git -c "a b c" push origin main)': 'names-main',
+            'Bash(git * push origin main)': 'names-main, unchecked',
+            'Bash(docker push reg/app:main)': '',
+            'Bash(git commit -m "push main")': '',
+            'Bash(git stash push -m main)': '',
             'Bash(docker rm -f *)': '',
             'Bash(cat rm.txt *)': '',
             'Bash(docker run --rm *)': 'unchecked',
@@ -213,6 +235,21 @@ class CollectTest(unittest.TestCase):
                 with self.subTest(rule=rule):
                     found = re.search(r'\[(.*)\] x1$', line)
                     self.assertEqual(found.group(1) if found else '', expected[rule], line)
+
+    def test_rules_too_costly_to_judge_are_left_unchecked(self):
+        # The token is assembled so that no secret scanner takes this file for a leak
+        long_word = 'a' * 50000 + ' token=' + 'DUMMY' * 4
+        self.write(self.project / '.claude' / 'settings.json', {'permissions': {'allow': [
+            'Bash(env ' + '1/env ' * 24 + 'true)',
+            'Bash(sudo ' + '-a ssh 1 ' * 22 + 'x)',
+            f'Bash({long_word})',
+            'Bash(rm -rf / ; git push -f origin main > ' + 'x' * 3000 + ')']}})
+        # Judging any of the first three in detail takes far longer than this
+        rows = self.section(self.collect(timeout=15), 'allowedTools count')
+        for row in ('Bash(env …) [unchecked] x1', 'Bash(sudo …) [sudo, unchecked] x1',
+                    'Bash((other) …) [unchecked, possible-secret] x1',
+                    'Bash(rm …) [recursive-delete, targets-root-or-home, redirect, force-push, names-main, unchecked] x1'):
+            self.assertIn(row, rows)
 
     def test_skill_descriptions_and_symlink_provenance(self):
         dots = self.base / 'dots'
