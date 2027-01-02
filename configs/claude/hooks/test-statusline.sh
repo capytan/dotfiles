@@ -8,7 +8,6 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/statusline-test.XXXXXX") || exit 1
 [ -d "$TMP" ] || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# PATH の先頭に置く shim。呼ばれたらマーカーを残す
 mkdir -p "$TMP/mise/shims"
 printf '#!/bin/sh\ntouch "%s"\necho fake\n' "$TMP/shim-called" >"$TMP/mise/shims/jq"
 chmod +x "$TMP/mise/shims/jq"
@@ -18,7 +17,6 @@ INPUT='{"model":{"display_name":"claude-sonnet-4-6"},"context_window":{"used_per
 pass=0
 fail=0
 
-# check <expected> <statusline.sh>
 check() {
   local expected=$1 actual
   rm -f "$TMP/shim-called"
@@ -33,7 +31,7 @@ check() {
 
 check '[Sonnet] ████░░░░░░ 40%  $0.12  ⏱ 3m0s' "$HOOKS_DIR/../statusline.sh"
 
-# jq の実体が見つからない場合は、JQ_BIN が空になる lib に差し替えて確かめる
+# /usr/bin/jq がある環境では jq が見つからない状態を作れないので、lib を差し替える
 mkdir "$TMP/nojq" "$TMP/nojq/hooks"
 cp "$HOOKS_DIR/../statusline.sh" "$TMP/nojq/"
 echo 'JQ_BIN=' >"$TMP/nojq/hooks/lib-hook-common.sh"
