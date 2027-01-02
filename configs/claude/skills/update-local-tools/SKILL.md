@@ -108,11 +108,11 @@ script が見ているものは次のとおり（詳しくは references の「�
 bash ~/.claude/skills/update-local-tools/scripts/check.sh
 ```
 
-- 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md`（2 回目からは `check-2.md`、`check-3.md`。前の結果は残る）に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は最後に表示される「全文」のファイルを Read で読む。compare の全文は `$OUT/compare/<名前>.txt`（2 回目からは `compare-2/`、`compare-3/`）に残る
+- 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md`（2 回目からは `check-2.md`、`check-3.md`。前の結果は残る）に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は最後に表示される「全文」のファイルを Read で読む。compare の全文は `$OUT/compare/<種類>_<名前>_<今>..<候補>.txt`（`/` は `_`。2 回目からは `compare-2/`、`compare-3/`）に残る
 - 要約の行の末尾に `advisory=… 差分=…` が出る。値は `確認済み`（advisory は `確認済み（OSV）` と `確認済み（OSV、候補版は未確認）` もある。後者は入っているバージョンだけを OSV で調べた結果）、`確認不可`（引き先が無い）、`取得失敗`（rate limit などで引けなかった）、`未実施`（`差分=未実施` の候補を見送りから外すときは `check.sh --full <名前>` で取る）。この行が無い候補は `確認の記録なし` と出る
 - brew 以外で、168 時間未満かつ脆弱性の印が無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
 - cask と第三者 tap の formula は、`brew.md` の「手順 2-4」で tap のファイルの差分（url のホスト、sha256、install の変更）を手元で読む。action は全ファイルの変更を読む
-- script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
+- script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `check.sh --tags`（下の「判定」）で取り直すか「コード確認不可」と書く
 - 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの判定が要るため）
 
 #### 2-1. 公開日

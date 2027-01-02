@@ -215,6 +215,9 @@ brew_diff() {
   fi
   if [[ "$marks" == *'revision だけ'* ]]; then
     [ -n "$core" ] || return 0
+    if [ "$(rev_base "$cur")" != "$(rev_base "$cand")" ]; then
+      echo "コード確認不可: ${cur} → ${cand} は revision だけの違いでない"; return
+    fi
     echo "tap の formula の差分:"
     revision_diff "$tap" "$p" "$cur"
     return
@@ -248,6 +251,9 @@ resolve_tag() {
 compare_versions() {
   local repo=$1 name=$2 cur=$3 cand=$4 ct nt rc=0
   if [ -n "$TAG_REPO" ]; then
+    if [[ "$TAG_CUR" != *"$cur"* || "$TAG_NEW" != *"$cand"* ]]; then
+      C_tags=ng; echo "コード確認不可: 指定した tag（${TAG_CUR}・${TAG_NEW}）が ${cur}・${cand} を含まない"; return
+    fi
     repo=$TAG_REPO cur=$TAG_CUR cand=$TAG_NEW
     ct=$(tag_ref "$repo" "$cur") || [ $? = 1 ] || rc=2
     nt=$(tag_ref "$repo" "$cand") || [ $? = 1 ] || rc=2
@@ -271,7 +277,7 @@ compare_versions() {
 # compare の全文の「## <名前>」の節を出す。表示にだけ使い、判定には使わない（ファイル名が節の区切りに化けうる）。
 section() { awk -v s="## $1" '$0==s{on=1;next} /^## /{on=0} on' "$2"; }
 
-# 5 番目の引数の all は、repo のファイルをそのまま実行するもの（action、script の拡張、zeno）に付ける。
+# 4 番目の引数の all は、repo のファイルをそのまま実行するもの（action、script の拡張、zeno）に付ける。
 show_compare() {
   local repo=$1 cur=$2 new=$3 mode=${4:-risky}
   # 同じ名前の候補（別の SHA の action、formula と cask）が全文を上書きしないようにする。

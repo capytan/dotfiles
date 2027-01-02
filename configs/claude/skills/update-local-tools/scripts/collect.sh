@@ -202,7 +202,7 @@ collect_brew() {
     if [ -n "$cur" ] && [ "$(major_prefix "$name" "${cur%%_*}")" != "$(major_prefix "$name" "${ver%%_*}")" ]; then
       if [ "$kind" = brew-dep ]; then marks="${marks:+$marks;}依存のメジャー跨ぎ"; else marks="${marks:+$marks;}メジャー跨ぎ"; fi
     fi
-    [ "${cur%_*}" = "${ver%_*}" ] && marks="${marks:+$marks;}revision だけ"
+    [ "$(rev_base "$cur")" = "$(rev_base "$ver")" ] && marks="${marks:+$marks;}revision だけ"
     if [ -z "$pub" ]; then marks="${marks:+$marks;}公開時刻不明"
     elif [ "$tap" = homebrew/core ] && [ "$kind" != brew-cask ] && ! is_old "$pub"; then marks="${marks:+$marks;}168 時間未満"
     fi

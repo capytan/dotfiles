@@ -47,7 +47,7 @@ gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' 
 `collect.sh` は formula の url と homepage から GitHub の repo を取り、PyPI の sdist なら PyPI の `project_urls` も見る。それでも repo が空の候補は、次の順で探す。
 
 1. `brew info --json=v2 <name>` の `.homepage` のページと、upstream の公式ドキュメントでソースの repo を確かめる
-2. 見つかったら tag を確かめて `bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <今の tag> <候補の tag>` を呼ぶ
+2. 見つかったら tag を確かめて `bash ~/.claude/skills/update-local-tools/scripts/check.sh --tags <o>/<r> <今の tag> <候補の tag> <名前>` で取り直す
 3. 公式の場所から GitHub の repo にたどれないときは「コード確認不可」と書く。名前が似ているだけの repo は使わない
 
 ## 手順 2-4: cask と第三者 tap の formula
