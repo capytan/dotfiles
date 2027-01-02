@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hook は開いたプロジェクトを cwd にして動くので、-I の無い python はプロジェクトの json.py などを実行する。
-# / への移動と、python の語が無い起動（変数に入れた "$PY" など）は検査しない。
+# / への移動と、python の語が無い起動（変数に入れた "$PY" など）と、./python3 -I のようなプロジェクトの中の python は検査しない。
 # 使い方: repo の root で bash .github/scripts/check-hook-python.sh
 set -euo pipefail
 
@@ -10,10 +10,12 @@ word='(^|[^[:alnum:]_])python[0-9]*([^[:alnum:]_]|$)'
 
 files=$(git ls-files -- "${paths[@]}")
 [ -n "$files" ] || { echo "検査する hook が無い" >&2; exit 1; }
+# 下の照合は path に : が無い前提
+case $files in *:*) echo "hook のファイル名に : を使わない" >&2; exit 1 ;; esac
 
 # git grep の 1 は一致なし
 rc=0
-lines=$(git grep -nE "$word" -- "${paths[@]}") || rc=$?
+lines=$(git grep -naE "$word" -- "${paths[@]}") || rc=$?
 [ "$rc" -le 1 ] || exit "$rc"
 
 commands=$(jq -r '.hooks[]?[]?.hooks[]? | [.command, .args[]?] | join(" ") | split("\n")[]

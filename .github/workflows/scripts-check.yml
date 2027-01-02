@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: shellcheck (errors only)
-        run: shellcheck -S error install.sh configs/claude/setup-claude.sh .github/scripts/check-install.sh .github/scripts/check-hook-python.sh
+        run: shellcheck -S error install.sh configs/claude/setup-claude.sh .github/scripts/check-install.sh .github/scripts/check-hook-python.sh .github/scripts/test-check-hook-python.sh
 
       - name: Run install.sh (Ubuntu branch) into an empty HOME
         run: .github/scripts/check-install.sh ubuntu
@@ -70,6 +70,7 @@ jobs:
           git ls-files -z 'configs/claude/skills/*.py' | xargs -0 python3 -m py_compile
           git ls-files -z 'configs/claude/skills/*.cjs' | xargs -0 -n 1 node --check
           bash .github/scripts/check-hook-python.sh
+          bash .github/scripts/test-check-hook-python.sh
 
       # test_sample.py は upstream の repo にある app/sample/make_sample.py を読む。
       # gh skill が入れるのはスキルのディレクトリだけなので、ここでは動かない
