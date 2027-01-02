@@ -216,6 +216,7 @@ check_form "(cd $repo && t=\$(git log | head -1) && gh pr create --draft)" "$TMP
 check_form 'popd && gh pr create --draft' "$repo"
 check_form 'popd && gh pr create --draft' "$repo"
 check_form $'gh pr \\\n  create --draft' "$repo"
+check_form $'gh pr create --draft \\\n' "$repo"
 check_form "cd $repo \\"$'\n'"&& gh pr create --draft" "$TMPDIR/empty"
 
 # 作業ツリーの無い .git の中からでは差分を取れないので、1 回は止める

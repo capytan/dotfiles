@@ -107,7 +107,7 @@ while IFS= read -r seg; do
   fi
   # サブシェルの中の移動は、閉じると戻る
   [[ -n $moved && $whole == *\)* ]] && (($(parens ')' "$whole") > $(parens '(' "$whole"))) && unknown=$seg
-done < <(printf '%s\n' "$COMMAND" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr ';&|' '\n\n\n')
+done < <(printf '%s\n' "$COMMAND" | awk '{ if (sub(/\\$/, "")) { printf "%s", $0; j = 1 } else { print; j = 0 } } END { if (j) print "" }' | tr ';&|' '\n\n\n')
 [ "$found" = 1 ] || exit 0
 [ -z "$unknown" ] || dir=$cdir
 
