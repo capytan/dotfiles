@@ -56,7 +56,8 @@ aggregate_with_ccusage() {
 aggregate_with_python() {
     command -v python3 >/dev/null 2>&1 || return 1
 
-    python3 - <<'PYEOF'
+    # -I が無いと、開いたプロジェクトの json.py などが標準ライブラリの代わりに実行される
+    python3 -I - <<'PYEOF'
 import json
 import os
 import glob

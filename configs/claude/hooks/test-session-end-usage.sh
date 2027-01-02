@@ -77,5 +77,11 @@ check() {
 check '2.0M tok' "$TMPDIR/bin/ccusage-stub"
 check '28K tok' ''
 
+# 開いたプロジェクトの直下の module は実行しない
+mkdir "$TMPDIR/project"
+printf 'open("%s", "w").close()\n' "$TMPDIR/fetched" >"$TMPDIR/project/json.py"
+cd "$TMPDIR/project" || exit 1
+check '28K tok' ''
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
