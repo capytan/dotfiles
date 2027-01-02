@@ -17,7 +17,8 @@ input=$(cat)
 
 # Debug logging (enable with DEBUG_WT=1)
 if [[ "${DEBUG_WT:-}" == "1" ]]; then
-  echo "$(date -Iseconds) $input" >> /tmp/worktree-git-wt.log
+  # 入力には session の情報が入るので、ほかの利用者が読めない権限で作る
+  (umask 077 && echo "$(date -Iseconds) $input" >>"${TMPDIR:-/tmp}/worktree-git-wt.log")
 fi
 
 hook_event=$(printf '%s' "$input" | jq -r '.hook_event_name')
