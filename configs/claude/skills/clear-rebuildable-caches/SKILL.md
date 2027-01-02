@@ -16,7 +16,7 @@ allowed-tools: Bash, Read, AskUserQuestion
 | 項目 | 事実 | 手順への影響 |
 |---|---|---|
 | PreToolUse の hook | `rm -rf` は deny。迂回（`rm -r`、`find -delete`、`trash` など）も禁止（グローバルの CLAUDE.md） | ディレクトリを直接消すしかないもの（`.terraform`、DerivedData など）は、コマンドを示して持ち主に `!` を付けて実行してもらう。Claude は Bash で消さない |
-| 権限 | settings の `ask` に `Bash(brew *)`、`Bash(docker rmi *)`、`Bash(docker system prune *)` がある | brew のコマンドは 1 回にまとめる。`docker system prune` は範囲が広いので使わず、種類ごとの prune を使う |
+| 権限 | settings の `ask` に `Bash(docker rmi *)`、`Bash(docker system prune *)` がある | `docker system prune` は範囲が広いので使わず、種類ごとの prune を使う |
 | uv | `uv` は safe-chain のシェル関数で包まれている | キャッシュの操作はインストールではないので `command uv` で呼んでよい |
 | APFS の clone | uv は既定で clonefile（copy-on-write）で venv にファイルを置く | uv のキャッシュを消しても、venv と共有しているブロックは空かない。`du` の数字より空く量が少ないことがある。前後の `df` で実際の量を報告する |
 | Docker | OrbStack | イメージなどを消すと OrbStack のディスクイメージが縮み、macOS 側の空きが増える。増えたかは前後の `df` で確かめる |
@@ -48,7 +48,7 @@ herdr api snapshot
 jq -r '[.. | objects | (.cwd?, .foreground_cwd?) | strings] | unique[]' '<保存されたパス>' > "$TMPDIR/herdr-cwd.txt"
 ```
 
-`herdr` はパイプやリダイレクトを付けず単独で実行する（付けると sandbox の中で動き、herdr に接続できない）。出力がそのまま会話に出たときは、`cwd` と `foreground_cwd` の値を Write で `$TMPDIR/herdr-cwd.txt`（パスは展開して渡す）に書く。`herdr-cwd.txt` に書けなかったか空なら、`.terraform` は候補にしない。
+`herdr` はパイプやリダイレクトを付けず単独で実行する（付けると sandbox の中で動き、herdr に接続できない）。出力がそのまま会話に出たときは、`cwd` と `foreground_cwd` の値を `mktemp -u "$TMPDIR/herdr-cwd.XXXXXX"` が返すまだ無いパスに Write で書き、以降の `herdr-cwd.txt` はこのファイルを指す。`herdr-cwd.txt` に書けなかったか空なら、`.terraform` は候補にしない。
 
 ## Execution Process
 
@@ -240,7 +240,7 @@ docker system df
 
 差が見込みよりずっと小さいときは、`tmutil listlocalsnapshots /` でローカルスナップショットが残っていないか見て報告する（スナップショットは消さない）。
 
-`$TMPDIR` に作ったファイル（`used-img.txt`、`tfdirs.txt`、`herdr-cwd.txt`）は最後に `rm` で 1 つずつ消す。
+`$TMPDIR` に作ったファイル（`used-img.txt`、`tfdirs.txt`、`herdr-cwd.txt`）は消さずに残す。
 
 ## 守ること
 

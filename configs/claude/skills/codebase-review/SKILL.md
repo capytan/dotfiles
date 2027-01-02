@@ -13,7 +13,7 @@ Seven reviewers, each using a **distinct methodology and information source**, a
 - **Static analysis only**: do NOT build, typecheck, or run tests — read source files via Read, use `git` (not `gh`) for history
 - **Methodology diversity**: Each reviewer uses a different information source — findings don't overlap
 - **Independent scoring**: Findings are scored by separate agents, not by the reviewer that found them
-- **Graduated models**: Haiku for prep/scoring, user-selected model (Opus or Sonnet) for review
+- **Graduated models**: Haiku for prep/scoring, user-selected model (Fable, Opus, or Sonnet) for review
 - **High threshold**: Only findings scoring 80+ survive
 - **Scoped execution**: User selects review scope to keep analysis tractable
 
@@ -44,8 +44,9 @@ Present the user with scope and model options via AskUserQuestion (2 questions i
 
 **Question 2: Reviewer model**
 ```
-(1) Opus — highest quality, slower and more expensive (recommended for critical reviews)
-(2) Sonnet — good quality, faster and cheaper (recommended for iterative reviews)
+(1) Fable — most capable, most expensive (for the hardest reviews)
+(2) Opus — high quality, slower and more expensive (recommended for critical reviews)
+(3) Sonnet — good quality, faster and cheaper (recommended for iterative reviews)
 ```
 
 For each option:
@@ -75,7 +76,7 @@ Each reads files directly via Read tool and returns findings in the **common for
 
 ### Agent #1: Rules Auditor
 
-name: "rules-auditor", model: user-selected (opus or sonnet)
+name: "rules-auditor", model: user-selected
 
 Audit source files for CLAUDE.md / REVIEW.md compliance.
 
@@ -89,7 +90,7 @@ Audit source files for CLAUDE.md / REVIEW.md compliance.
 
 ### Agent #2: Bug Scanner
 
-name: "bug-scanner", model: user-selected (opus or sonnet)
+name: "bug-scanner", model: user-selected
 
 Scan source files for obvious bugs.
 
@@ -104,7 +105,7 @@ Scan source files for obvious bugs.
 
 ### Agent #3: History Analyst
 
-name: "history-analyst", model: user-selected (opus or sonnet)
+name: "history-analyst", model: user-selected
 
 Use git log and blame to identify **high-risk areas** in the codebase.
 
@@ -117,7 +118,7 @@ Use git log and blame to identify **high-risk areas** in the codebase.
 
 ### Agent #4: Comments Auditor
 
-name: "comments-auditor", model: user-selected (opus or sonnet)
+name: "comments-auditor", model: user-selected
 
 Read code comments and check if they accurately reflect the code.
 
@@ -131,7 +132,7 @@ Read code comments and check if they accurately reflect the code.
 
 ### Agent #5: Architecture Analyst
 
-name: "architecture-analyst", model: user-selected (opus or sonnet)
+name: "architecture-analyst", model: user-selected
 
 Review file structure, dependencies, and architectural patterns.
 
@@ -146,7 +147,7 @@ Review file structure, dependencies, and architectural patterns.
 
 ### Agent #6: Security Scanner
 
-name: "security-scanner", model: user-selected (opus or sonnet)
+name: "security-scanner", model: user-selected
 
 OWASP-based security vulnerability scan across source files.
 
@@ -162,7 +163,7 @@ OWASP-based security vulnerability scan across source files.
 
 ### Agent #7: Dependency Analyst
 
-name: "dependency-analyst", model: user-selected (opus or sonnet)
+name: "dependency-analyst", model: user-selected
 
 Analyze package manifests, lock files, and dependency usage.
 
