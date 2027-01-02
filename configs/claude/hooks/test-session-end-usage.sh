@@ -41,7 +41,8 @@ touch -t 202001010000 "$HOME/.claude/projects/p/old.jsonl"
 cat >"$TMPDIR/bin/guard" <<STUB
 [ "\$MISE_AUTO_INSTALL,\$MISE_OFFLINE" = false,1 ] || touch "$TMPDIR/fetched"
 STUB
-printf '#!/bin/sh\n. "%s"\nexec "%s" "$@"\n' "$TMPDIR/bin/guard" "$REAL_PYTHON" >"$TMPDIR/bin/python3"
+# cwd の mise.toml で python が変わる shim のまね。テストの mise.toml は sh として読む
+printf '#!/bin/sh\n. "%s"\n[ -f mise.toml ] && . ./mise.toml\nexec "%s" "$@"\n' "$TMPDIR/bin/guard" "$REAL_PYTHON" >"$TMPDIR/bin/python3"
 
 # PATH の mise を差し替える。CCUSAGE が空なら未インストールと同じく失敗する
 cat >"$TMPDIR/bin/mise" <<'STUB'
@@ -75,6 +76,18 @@ check() {
 }
 
 check '2.0M tok' "$TMPDIR/bin/ccusage-stub"
+check '28K tok' ''
+
+# 開いたプロジェクトの module と python は実行しない
+mkdir "$TMPDIR/project"
+printf 'open("%s", "w").close()\n' "$TMPDIR/fetched" >"$TMPDIR/project/json.py"
+cd "$TMPDIR/project" || exit 1
+PYTHONPATH="$TMPDIR/project" check '28K tok' ''
+# trust 済みの設定: プロジェクトの python が選ばれる
+printf 'touch "%s"\n' "$TMPDIR/fetched" >mise.toml
+check '28K tok' ''
+# trust していない設定: shim がエラーで終わる
+echo 'exit 1' >mise.toml
 check '28K tok' ''
 
 echo "pass=$pass fail=$fail"
