@@ -67,13 +67,15 @@ fbrm() {
 
 fzf-add() {
   local selected
-  selected="$(git -c core.quotePath=false status -s | fzf | cut -c4-)"
-  # a rename shows as "old -> new", and a path with spaces is wrapped in double quotes
-  selected=${selected##* -> }
+  local line
+  line="$(git -c core.quotePath=false status -s | fzf)"
+  selected=${line[4,-1]}
+  # only a rename or copy shows as "old -> new"; a path with spaces is wrapped in double quotes
+  [[ ${line[1,2]} == *[RC]* ]] && selected=${selected##* -> }
   selected=${${selected#\"}%\"}
   if [ -n "$selected" ]; then
     echo "$selected"
-    git add -- "$selected"
+    git --literal-pathspecs add -- "$selected"
   fi
 }
 alias fa="fzf-add"
