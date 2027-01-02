@@ -35,7 +35,8 @@ class CollectTest(unittest.TestCase):
         run = subprocess.run([BASH, SCRIPT], cwd=str(cwd or self.project), env=self.env,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, check=True)
         path = re.search(r'^output: (.*)$', run.stdout, re.M).group(1)
-        return Path(path).read_text(encoding='utf-8', errors='replace')
+        # Bytes, so that a CRLF the script lets through is still there
+        return Path(path).read_bytes().decode('utf-8', 'replace')
 
     def section(self, out, name):
         return re.search(rf'^=== {re.escape(name)} ===\n(.*?)(?=^=== |\Z)', out, re.M | re.S).group(1)
@@ -56,7 +57,7 @@ class CollectTest(unittest.TestCase):
                                       'WebFetch(domain:DUMMYDOMAIN)']}})
         out = self.collect()
         self.assertEqual(re.findall(r'DUMMY\w*', out), [])
-        self.assertIn('Bash(deploy …*) [possible-secret] x1', out)
+        self.assertIn('Bash(deploy …*) [unchecked, possible-secret] x1', out)
         self.assertIn('"possible-secret"', self.section(out, 'hooks'))
         for value in ({'x': 'DUMMYDICT'}, ['/srv/DUMMYLIST', {'y': 'DUMMYNESTED'}], 'DUMMYSTRING'):
             self.write(self.home / '.claude.json', {'mcpServers': {'filesystem': {'command': 'x', 'allowedDirectories': value}}})
@@ -80,18 +81,21 @@ class CollectTest(unittest.TestCase):
         worktree = self.base / 'work' / 'wt'
         self.git(self.project, 'worktree', 'add', '-q', str(worktree), '-b', 'wt')
         self.write(self.home / '.claude.json', {
-            'mcpServers': {name: {'command': 'x'} for name in ('user-only', 'dup', 'dup-no', 'dup-wait')},
+            'mcpServers': {**{name: {'command': 'x'} for name in ('user-only', 'dup', 'dup-no', 'dup-wait', 'typed')},
+                           'no-url': {'type': 'http'}, 'sdk': {'type': 'sdk'}, 'unknown': {'type': 'foo', 'command': 'x'}},
             'projects': {str(self.project): {'mcpServers': {'dup': {'type': 'sse', 'url': 'u'}}}}})
-        self.write(self.base / 'work' / '.mcp.json', {'mcpServers': {'parent': {'type': 'streamable-http', 'url': 'u'}}})
+        self.write(self.base / 'work' / '.mcp.json',
+                   {'mcpServers': {'parent': {'type': 'streamable-http', 'url': 'u'}, 'twice': {'command': 'x'}}})
         self.write(worktree / '.mcp.json', {'mcpServers': {
             'no': {'command': 'x'}, 'dup-no': {'command': 'x'}, 'dup-wait': {'command': 'x'}, 'yes': {'command': 'x'},
-            'off': {'command': 'x'}, 'url-only': {'url': 'u'}, 'empty': {}}})
+            'off': {'command': 'x'}, 'url-only': {'url': 'u'}, 'empty': {}, 'typed': {'type': 'stdio'},
+            'twice': {'command': 'x'}}})
         self.write(worktree / '.claude' / 'settings.json',
                    {'disabledMcpjsonServers': ['no', 'dup-no'], 'enabledMcpjsonServers': ['yes'],
                     'disabledMcpServers': ['off'], 'mcpServers': {'ignored': {}}})
         self.write(worktree / '.claude' / 'settings.local.json', '{broken')
         mcp = self.section(self.collect(worktree), 'MCP')
-        self.assertIn('servers(6): dup, dup-wait, yes, parent, user-only, dup-no\n', mcp)
+        self.assertIn('servers(8): dup, dup-wait, yes, twice, parent, user-only, dup-no, typed\n', mcp)
         for row in ('server=dup scope=local type=sse status=enabled',
                     'server=dup scope=user type=stdio status=shadowed',
                     'server=parent scope=project type=http status=pending-approval',
@@ -102,9 +106,30 @@ class CollectTest(unittest.TestCase):
                     'server=off scope=project type=stdio status=disabled',
                     'server=url-only scope=project type=(invalid: url without type) status=skipped',
                     'server=empty scope=project type=(invalid: no command) status=skipped',
+                    'server=typed scope=project type=(invalid: no command) status=skipped',
+                    'server=typed scope=user type=stdio status=enabled',
+                    'server=no-url scope=user type=(invalid: no url) status=skipped',
+                    'server=sdk scope=user type=(invalid: sdk is registered only by an SDK host) status=skipped',
+                    'server=unknown scope=user type=(invalid: unknown type) status=skipped',
+                    'server=twice scope=project type=stdio status=pending-approval',
+                    'server=twice scope=project type=stdio status=shadowed',
                     'approval settings not read: --- local:',
                     'ignored (Claude Code does not read mcpServers from settings)'):
             self.assertIn(row, mcp)
+
+    def test_local_scope_of_a_bare_repository_is_keyed_by_it(self):
+        seed = self.base / 'seed'
+        seed.mkdir()
+        self.git(seed, 'init', '-q')
+        self.git(seed, 'commit', '-q', '--allow-empty', '-m', 'i')
+        # A bare directory named ".git" is keyed by its parent
+        for name, key in (('.bare', 'b0/.bare'), ('.git', 'b1')):
+            top = self.base / key.split('/')[0]
+            self.git(self.base, 'clone', '-q', '--bare', str(seed), str(top / name))
+            self.git(top / name, 'worktree', 'add', '-q', str(top / 'wt'), '-b', 'wt')
+            self.write(self.home / '.claude.json',
+                       {'projects': {str(self.base / key): {'mcpServers': {'keyed': {'command': 'x'}}}}})
+            self.assertIn('server=keyed scope=local', self.collect(top / 'wt'))
 
     def test_allowed_directories_are_printed_as_kinds(self):
         paths = [str(self.base), 'a\0b', '/a\0b', str(self.home)]
@@ -116,37 +141,63 @@ class CollectTest(unittest.TestCase):
 
     def test_allow_rule_flags(self):
         expected = {
-            'Bash(rm *)': 'recursive-delete, any-target',
-            'Bash(rm -f *)': 'recursive-delete, any-target',
-            'Bash(rm:*)': 'recursive-delete, any-target',
-            'Bash(rm file*)': 'any-target',
-            'Bash(rm -rf /*)': 'recursive-delete, any-target, targets-root-or-home',
-            'Bash(rm -rf "$HOME")': 'recursive-delete, targets-root-or-home',
-            'Bash(rm -rf ./dist/*)': 'recursive-delete, any-target',
-            'Bash(find . -exec rm -r {} +)': 'recursive-delete',
-            'Bash(echo a#b && rm -rf /)': 'recursive-delete, targets-root-or-home',
-            'Bash(eval "rm -rf /")': 'recursive-delete, targets-root-or-home',
-            'Bash(if x; then sudo reboot; fi)': 'sudo',
+            'Bash(rm *)': 'recursive-delete, any-target, unchecked',
+            'Bash(rm -f *)': 'recursive-delete, any-target, unchecked',
+            'Bash(rm:*)': 'recursive-delete, any-target, unchecked',
+            'Bash(rm file*)': 'any-target, unchecked',
+            'Bash(rm -rf /*)': 'recursive-delete, any-target, targets-root-or-home, unchecked',
+            'Bash(rm -rf "$HOME")': 'recursive-delete, targets-root-or-home, unchecked',
+            'Bash(rm -rf ./dist/*)': 'recursive-delete, any-target, unchecked',
+            'Bash(find . -exec rm -r {} +)': 'recursive-delete, unchecked',
+            'Bash(xargs -I X rm *)': 'recursive-delete, any-target, unchecked',
+            'Bash(echo a#b && rm -rf /)': 'recursive-delete, targets-root-or-home, unchecked',
+            'Bash(eval "rm -rf /")': 'recursive-delete, targets-root-or-home, unchecked',
+            'Bash(if x; then sudo reboot; fi)': 'sudo, unchecked',
             'Bash(git rm -r *)': '',
-            'Bash(docker run --rm *)': '',
-            'Bash(make 2>&1 *)': '',
-            'Bash(make >/dev/null *)': '',
+            'Bash(docker rm -f *)': '',
+            'Bash(cat rm.txt *)': '',
+            'Bash(docker run --rm *)': 'unchecked',
+            'Bash(make build 2>&1 *)': '',
+            'Bash(make build >/dev/null *)': '',
+            'Bash(make >/dev/null*)': 'redirect, unchecked',
             'Bash(command -v *)': '',
+            'Bash(ls *)': '',
+            'Bash(gh run view *)': '',
+            'Bash(git status:*)': '',
+            'Bash(g* status)': 'unchecked',
+            'Bash(git p*)': 'unchecked',
+            'Bash(git * main)': 'unchecked',
+            'Bash(eval *)': 'unchecked',
+            'Bash(npx *)': 'unchecked',
+            'Bash(ssh host *)': 'unchecked',
+            'Bash(python3 -c *)': 'unchecked',
+            'Bash(env -u FOO *)': 'unchecked',
+            'Bash(bash -c "*")': 'unchecked',
             'Bash(grep "a>b" *)': 'unchecked',
             'Bash(cd x && make *)': 'unchecked',
-            'Bash(make > out.log *)': 'redirect',
+            'Bash(git push origin main && sh -c "echo > x" *)': 'redirect, names-main, unchecked',
+            'Bash(make > out.log *)': 'redirect, unchecked',
             'Bash(git push *)': 'force-push, any-ref',
-            'Bash(git *)': 'force-push, any-ref',
+            'Bash(git push:*)': 'force-push, any-ref',
+            'Bash(git *)': 'force-push, any-ref, unchecked',
+            'Bash(git stash push *)': '',
+            'Bash(docker push *)': '',
+            'Bash(git commit -m "push *")': '',
             'Bash(git push origin feature/*)': 'force-push, any-ref',
             'Bash(git push origin +main)': 'force-push, names-main',
             'Bash(git --git-dir x push --force origin main)': 'force-push, names-main',
             'Bash(git push --force)': 'force-push, any-ref',
-            'Bash(git push --mirror origin)': 'force-push, any-ref',
+            'Bash(git push --force origin HEAD)': 'force-push, any-ref',
+            'Bash(git push --force origin 2>&1)': 'force-push, any-ref',
+            'Bash(git push --mirror origin topic)': 'force-push, any-ref',
+            'Bash(git push --all --force origin topic)': 'force-push, any-ref',
             'Bash(git push origin topic)': '',
-            'Bash(sudo *)': 'any-command, sudo',
-            'Bash(bash -c *)': 'any-command',
-            'Bash(bash*)': 'any-command',
-            'Bash(*)': 'any-command',
+            'Bash(git push origin --delete x)': 'force-push',
+            'Bash(mise x -- make *)': 'unchecked',
+            'Bash(sudo *)': 'any-command, sudo, unchecked',
+            'Bash(bash -c *)': 'any-command, unchecked',
+            'Bash(bash*)': 'any-command, unchecked',
+            'Bash(*)': 'any-command, unchecked',
         }
         # One rule per settings file, so three rules share a run
         files = (self.home / '.claude' / 'settings.json', self.project / '.claude' / 'settings.json',

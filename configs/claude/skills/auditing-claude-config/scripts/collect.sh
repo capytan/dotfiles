@@ -185,45 +185,94 @@ def hooks_summary(hooks):
     return out
 
 # Flags are matched on the rule's text, wherever a command sits in it, because "*"
-# and shell syntax make command positions unreliable. A missing flag reads as safe,
-# so only forms known to be harmless are cancelled, and a rule that cannot be
-# judged is marked "unchecked".
-RUNNERS = r'(?:\S*/)?(?:sudo|env|nohup|time|command|exec|nice|timeout|xargs|bash|sh|zsh)'
+# and shell syntax make command positions unreliable. Lists of dangerous forms are
+# never complete, so a rule is free of "unchecked" only when readable() accepts it.
+RUNNER_NAMES = r'sudo|env|nohup|time|command|exec|nice|timeout|xargs|bash|sh|zsh'
+RUNNERS = rf'(?:\S*/)?(?:{RUNNER_NAMES})'
 ANY_COMMAND = rf'(?:{RUNNERS}(?:\s+(?:-\S+|\d\S*|\w+=\S*))*\s+)*(?:\*|{RUNNERS}\*)'
+
+# Programs that run what their arguments say
+INTERPRETERS = (rf'{RUNNER_NAMES}|doas|su|eval|source|parallel|watch|flock|stdbuf|setsid|chroot|busybox'
+                r'|script|caffeinate|arch|ssh|(?:da|k|fi)sh|python[\d.]*|node|deno|bun|ruby|perl|php|g?awk'
+                r'|osascript|npx|bunx|uvx|pipx')
+COMMAND_LOOKUP = r'command\s+-[vV](?!\S)'
+# Subcommands and options that do the same in other programs
+RUNS_ARGUMENTS = r'run|exec|dlx|foreach|--?exec(dir)?(=.*)?|-ok(dir)?'
+# These neither overwrite or delete files nor run commands, whatever the arguments
+HARMLESS = {'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'stat', 'du', 'df', 'which', 'pwd', 'echo', 'printf',
+            'diff', 'cut', 'tr', 'jq', 'uname', 'mkdir', 'touch', 'pbcopy'}
+
+# Duplicating a descriptor or writing to /dev/null changes no file. A following "*"
+# would extend the target's name.
+HARMLESS_REDIRECT = r'(\d*>&(\d+|-)|>>?\s*/dev/null)(?!\S)'
+
+# The option value excludes "-..." so that a run of options splits only one way
+GIT_OPTIONS = r'(?:\s+(?:(?:-[Cc]|--git-dir|--work-tree|--namespace)\s+(?!-)\S+|-\S+))*'
+GIT_PUSH = rf'(?<![\w-])git{GIT_OPTIONS}\s+push(?![\w-])'
+# "rm" where a command starts, not as an argument or another program's subcommand.
+# An option's value excludes what the other branches match, or backtracking is exponential.
+RM = (r'(?:^|[;&|({`\n"\']|(?<![\w-])(?:then|do|else|-exec|-execdir|!)\s)\s*'
+      rf'(?:(?:{RUNNERS}|doas|busybox|ssh\s+\S+)'
+      rf'(?:\s+(?:-\S+(?:\s+(?!\d|\w+=|(?:{RUNNERS}|doas|busybox)(?!\S))[^-\s]\S*)?|\d\S*|\w+=\S*))*\s+)*'
+      r'(?:\S*/|\\)?rm(?=\s|:|\*|$)')
+
+def readable(normal):
+    text = re.sub(HARMLESS_REDIRECT, '', normal)
+    if re.search(r'[;&|<>(){}`$#\\\n]', text):
+        return False
+    words = text.split()
+    if re.match(COMMAND_LOOKUP, text):
+        return True
+    if not words or not re.fullmatch(r'[\w./~+-]+', words[0]):
+        return False
+    name = words[0].rsplit('/', 1)[-1]
+    # "run" is a noun to gh
+    args = words[2:] if words[:2] == ['gh', 'run'] else words[1:]
+    # "x" (mise x) counts only as the subcommand, since it is also a common argument
+    if re.fullmatch(INTERPRETERS, name) or args[:1] == ['x'] or any(re.fullmatch(RUNS_ARGUMENTS, w) for w in args):
+        return False
+    # Otherwise the first "*" has to come after a subcommand
+    return ('*' not in text or name in HARMLESS
+            or bool(re.fullmatch(r'[A-Za-z][\w:-]*', (words[1:] or [''])[0])))
 
 def bash_flags(spec):
     # "cmd:*" is the older spelling of "cmd *"
     normal = spec[:-2] + ' *' if spec.endswith(':*') else spec
-    # "git rm" and "--rm" are not rm; duplicating a descriptor or writing to /dev/null changes no file
+    # "git rm" and "--rm" are not rm
     text = re.sub(r'(?<![\w-])git\s+rm(?![\w-])|--rm(?![\w-])', '_', spec)
-    text = re.sub(r'\d*>&(\d+|-)(?![\w./])|>>?\s*/dev/null(?![\w./-])', '', text)
-    # A quoted ">" is a pattern to grep and a redirect to "bash -c"
-    unquoted = re.sub(r'"[^"]*"|\'[^\']*\'', '_', text)
-    push = r'(?<![\w-])push\b[^;&|\n]*'
+    text = re.sub(HARMLESS_REDIRECT, '', text)
+    # A quoted ">" is a pattern to grep and echo, but a redirect to "bash -c" or awk
+    unquoted = text
+    if spec.split()[:1] in (['grep'], ['echo']) and '\\' not in spec:
+        stripped = re.sub(r'"[^"$`]*"|\'[^\']*\'', '_', text)
+        if not re.search(r'[;&|<(){}`$\n]', stripped):
+            unquoted = stripped
+    # A redirection is not a ref of git push
+    pushed = re.sub(r'(\d+|&)?>[>|&]?\s*[^\s;&|<>*]*', '', normal)
+    args = GIT_PUSH + r'[^;&|\n]*'
+    # Patterns looser than RM and GIT_PUSH keep flagging what a narrower one would miss
     flags = {label for label, found in (
         ('sudo', re.search(r'\bsudo\b', spec)),
         # "rm *" and "rm:*" allow the recursive form too
         ('recursive-delete', re.search(r'\brm\b[^;&|]*?\s(-[a-zA-Z]*[rR]|--recursive)|\brm(\s+|:)?\*$', text)
-                             or re.search(r'(?<![\w-])rm(\s+-\S+)*\s+\*(\s|$)', text)),
+                             or re.search(RM + r'(\s+-\S+)*\s+\*(\s|$)', text)),
         # "*" matches any text, including spaces and further arguments
-        ('any-target', re.search(r'(?<![\w-])rm\b[^;&|\n]*\*', text)),
+        ('any-target', re.search(RM + r'[^;&|\n]*\*', text)),
         ('targets-root-or-home', re.search(r'\brm\b[^;&|]*?\s["\']?(/|~|\$HOME|\$\{HOME\})["\']?/?(\*|:\*)?["\']?(\s|$)', text)),
         ('redirect', re.search(r'>', unquoted)),
         ('force-push', re.search(r'\bpush\b.*(\s-[a-zA-Z]*f|--force)', spec)
-                       or re.search(push + r'\s(-[a-zA-Z]*d\b|--(mirror|delete|prune)\b|[+:]\S)', normal)),
+                       or re.search(args + r'\s(-[a-zA-Z]*d\b|--(mirror|delete|prune)\b|[+:]\S)', pushed)),
         ('names-main', re.search(r'\bpush\b.*\b(main|master)\b', spec)),
     ) if found}
-    if re.search(push + r'\*', normal) or re.fullmatch(r'(\S*/)?git(\*|(\s+-[Cc]\s+\S+|\s+-\S+)*\s+\*)', normal):
+    if re.search(args + r'\*', pushed) or re.fullmatch(rf'(\S*/)?git(\*|{GIT_OPTIONS}\s+\*)', normal):
         flags.update(('force-push', 'any-ref'))
-    # With no ref after the remote, the current branch is pushed, which can be main
-    if 'force-push' in flags and (re.search(push + r'\s--(all|mirror)\b', normal) or
-                                  re.search(r'(?<![\w-])push(\s+-\S+)*(\s+[^-\s;&|]\S*)?(\s+-\S+)*\s*($|[;&|])', normal)):
+    # With no ref after the remote, or HEAD, the current branch is pushed, which can be main
+    if 'force-push' in flags and (re.search(args + r'\s(--(all|mirror)\b|\+?(HEAD|@)(?![^\s;&|"\')]))', pushed)
+                                  or re.search(GIT_PUSH + r'(\s+-\S+)*(\s+[^-\s;&|]\S*)?(\s+-\S+)*\s*($|[;&|])', pushed)):
         flags.add('any-ref')
-    if re.fullmatch(ANY_COMMAND, normal) and not re.match(r'command\s+-[vV]\s', normal):
+    if re.fullmatch(ANY_COMMAND, normal) and not re.match(COMMAND_LOOKUP, normal):
         flags.add('any-command')
-    # Compound commands, a wildcard as the program, or a quoted ">" are beyond text matching
-    first = normal.split()[:1]
-    if not flags and (re.search(r'[;&|<(){}`\n#]|\$\(', unquoted) or '>' in text or (first and '*' in first[0])):
+    if not readable(normal):
         flags.add('unchecked')
     return flags
 
@@ -264,17 +313,23 @@ for header, d, error in scopes:
 # settings files do not define them. Only names, scopes, and types are printed.
 print('=== MCP ===')
 
-def git_path(*args):
+def git_path(*args, cwd=project):
     try:
-        r = subprocess.run(['git', '-C', project, 'rev-parse', *args],
+        r = subprocess.run(['git', '-C', cwd, 'rev-parse', *args],
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
     except OSError:
         return ''
     return r.stdout.rstrip('\n') if r.returncode == 0 else ''
 
-# Claude Code keys local scope by the main checkout's root, also from a worktree or a subdirectory
+# Claude Code keys local scope by the main checkout's root, also from a worktree or a
+# subdirectory, and by a bare repository itself unless its directory is named ".git"
 common = git_path('--path-format=absolute', '--git-common-dir')
-root = os.path.dirname(common) if os.path.basename(common) == '.git' else git_path('--show-toplevel') or project
+if os.path.basename(common) == '.git':
+    root = os.path.dirname(common)
+elif common and git_path('--is-bare-repository', cwd=common) == 'true':
+    root = common
+else:
+    root = git_path('--show-toplevel') or project
 root = os.path.realpath(root)
 
 state_path = os.path.expanduser('~/.claude.json')
@@ -313,9 +368,17 @@ def transport(definition):
     if kind is None:
         if 'url' in definition:
             return '(invalid: url without type)'
-        return 'stdio' if 'command' in definition else '(invalid: no command)'
+        kind = 'stdio'
     kind = 'http' if kind == 'streamable-http' else kind
-    return kind if kind in ('stdio', 'http', 'sse', 'ws', 'sdk') else '(other)'
+    if kind == 'sdk':
+        return '(invalid: sdk is registered only by an SDK host)'
+    if kind not in ('stdio', 'http', 'sse', 'ws'):
+        return '(invalid: unknown type)'
+    # Claude Code skips a definition that lacks what its type connects with
+    required = 'command' if kind == 'stdio' else 'url'
+    if not get(definition, required, str):
+        return f'(invalid: no {required})'
+    return kind
 
 connected, pending, active, rows, unreadable = set(), set(), {}, [], False
 for scope, path, data, error in sources:
