@@ -41,9 +41,9 @@ MCP token cost, ALL tiers:
 - Flag idle/rarely-used servers to disconnect and reclaim context
 
 Startup context budget, ALL tiers:
-- Compute: (global_claude_words + local_claude_words + rules_words + skill_desc_words) × 1.3 + mcp_tokens
+- Compute: est_tokens of global_claude + local_claude + rules + skill_desc, plus mcp_tokens
 - Flag if total >30K tokens, context pressure before the first user message
-- Flag if CLAUDE.md alone > 5K tokens (~3800 words): contract is oversized
+- Flag if CLAUDE.md alone > 5K tokens: contract is oversized
 
 HANDOFF.md checks, STANDARD+:
 - Check if HANDOFF.md exists or if CLAUDE.md mentions handoff practice
@@ -70,7 +70,7 @@ CRITICAL: distinguish discussion of a security pattern from actual use. Only fla
 [~] Quality checks:
 1. Missing or incomplete YAML frontmatter: no name, no description, no version
 2. Description too broad: would match unrelated user requests
-3. Content bloat: skill >5000 words -- split large reference docs into supporting files
+3. Content bloat: skill est_tokens >5000 in SKILL INVENTORY -- split large reference docs into supporting files
 4. Broken file references: skill references files that do not exist
 5. Subagent hygiene: Agent tool calls in skills that lack explicit tool restrictions, isolation mode, or output format constraint
 
