@@ -2,14 +2,17 @@
 """
 prompt-review スキル用データ収集スクリプト
 
-対話履歴を各AIツールから収集し、分析用に整形して標準出力にJSON形式で出力する。
+対話履歴を各AIツールから収集し、分析用に整形した JSON を $TMPDIR のファイル（権限 0600）に書き、
+そのパスを標準出力に出す。検出した秘密の文字列は出力に含めない。
 
 使い方:
-    python collect.py                          # 全プロジェクト、全期間
-    python collect.py --days 30                # 過去30日分
-    python collect.py --project yonshogen      # 特定プロジェクト
-    python collect.py --project yonshogen --days 30
+    command python3 collect.py                          # 全プロジェクト、全期間
+    command python3 collect.py --days 30                # 過去30日分
+    command python3 collect.py --project yonshogen      # 特定プロジェクト
+    command python3 collect.py --project yonshogen --days 30
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -18,7 +21,7 @@ import platform
 import re
 import sqlite3
 import subprocess
-import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -27,17 +30,18 @@ from pathlib import Path
 # クレデンシャル・シークレット検出パターン
 SECRET_PATTERNS = [
     (r'(?i)(api[_-]?key|apikey)\s*[:=]\s*\S+', "API Key"),
-    (r'(?i)(secret|token|password|passwd|pwd)\s*[:=]\s*\S+', "Secret/Token/Password"),
+    (r'(?i)(secret|token|password|passwd|pwd)\s*[:=]\s*\S+', "Secret・Token・Password"),
     (r'(?i)(access[_-]?key|secret[_-]?key)\s*[:=]\s*\S+', "Access Key"),
     (r'(?i)(bearer\s+)[A-Za-z0-9\-._~+/]+=*', "Bearer Token"),
     (r'sk-[A-Za-z0-9]{20,}', "OpenAI API Key"),
-    (r'sk-ant-[A-Za-z0-9\-]{20,}', "Anthropic API Key"),
+    (r'sk-ant-[A-Za-z0-9_\-]{20,}', "Anthropic API Key"),
     (r'ghp_[A-Za-z0-9]{36,}', "GitHub Personal Access Token"),
     (r'gho_[A-Za-z0-9]{36,}', "GitHub OAuth Token"),
     (r'AIza[A-Za-z0-9\-_]{35}', "Google API Key"),
     (r'(?i)aws[_-]?(access|secret)[_-]?key\S*\s*[:=]\s*\S+', "AWS Key"),
     (r'xox[bpras]-[A-Za-z0-9\-]{10,}', "Slack Token"),
-    (r'-----BEGIN\s+(RSA\s+)?PRIVATE\s+KEY-----', "Private Key"),
+    # ヘッダーだけに一致させると鍵の本体が残る。END が無ければ末尾まで伏せる
+    (r'-----BEGIN\s+(?:[A-Z]+\s+)*PRIVATE\s+KEY-----[\s\S]*?(?:-----END\s+(?:[A-Z]+\s+)*PRIVATE\s+KEY-----|\Z)', "Private Key"),
     (r'(?i)(mongodb(\+srv)?://)\S+:\S+@', "MongoDB Connection String"),
     (r'(?i)(postgres(ql)?://)\S+:\S+@', "PostgreSQL Connection String"),
     (r'(?i)(mysql://)\S+:\S+@', "MySQL Connection String"),
@@ -45,22 +49,35 @@ SECRET_PATTERNS = [
 _compiled_patterns = [(re.compile(p), label) for p, label in SECRET_PATTERNS]
 
 
-def scan_secrets(text: str) -> list[dict]:
-    """テキスト内のクレデンシャル・シークレットを検出する"""
-    findings = []
+def scan_secrets(text: str) -> list[tuple[int, int, str]]:
+    """テキスト内のクレデンシャル・シークレットの位置と種類を返す"""
+    spans = []
     for pattern, label in _compiled_patterns:
-        for match in pattern.finditer(text):
-            matched = match.group()
-            # マスク処理: 先頭8文字 + *** + 末尾4文字（短い場合は全体マスク）
-            if len(matched) > 16:
-                masked = matched[:8] + "***" + matched[-4:]
-            else:
-                masked = matched[:4] + "***"
-            findings.append({
-                "type": label,
-                "masked_value": masked,
-            })
-    return findings
+        # finditer は重なる一致を返さず、前の一致がキー名まで消費すると後ろの値が漏れる
+        match = pattern.search(text)
+        while match:
+            spans.append((match.start(), match.end(), label))
+            match = pattern.search(text, match.start() + 1)
+    return spans
+
+
+def redact_with_types(text: str) -> tuple[str, list[str]]:
+    """検出した文字列を置き換え、検出した種類と一緒に返す。切り詰めると一致しなくなるので、切り詰める前の全文に使う"""
+    found = sorted(scan_secrets(text))
+    # 1 つずつ置き換えると、重なる別のパターンが一致しなくなって残りが出るので、範囲をまとめる
+    spans = []
+    for start, end, label in found:
+        if spans and start < spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([start, end, label])
+    for start, end, label in reversed(spans):
+        text = f"{text[:start]}[REDACTED:{label}]{text[end:]}"
+    return text, list(dict.fromkeys(label for _, _, label in found))
+
+
+def redact(text: str) -> str:
+    return redact_with_types(text)[0]
 
 
 def get_appdata_path() -> Path:
@@ -181,10 +198,10 @@ def collect_claude_code(cutoff_ms: int | None, project_filter: str | None) -> di
                 seen_texts.add(dedup_key)
 
                 messages.append({
-                    "text": display[:500],
+                    "text": display,
                     "timestamp": ts_to_iso(timestamp) if timestamp else "unknown",
                     "timestamp_ms": timestamp or 0,
-                    "project": Path(project).name if project else "unknown",
+                    "project": project or "unknown",
                 })
 
     # --- ソース2: プロジェクト別セッションJSONL（VS Code拡張機能のログ） ---
@@ -197,7 +214,7 @@ def collect_claude_code(cutoff_ms: int | None, project_filter: str | None) -> di
             # プロジェクトフィルタ: ディレクトリ名からプロジェクト名を復元
             # 例: "c--Users-shinta-Documents-GitHub-yonshogen" → 末尾部分を取得
             dir_name = project_dir.name
-            project_name_from_dir = dir_name.rsplit("-", 1)[-1] if "-" in dir_name else dir_name
+            project_name_from_dir = redact(dir_name).rsplit("-", 1)[-1]
             if project_filter and project_filter.lower() not in project_name_from_dir.lower():
                 # より正確なマッチのため、ディレクトリ名全体でも確認
                 if project_filter.lower().replace(" ", "-") not in dir_name.lower():
@@ -266,10 +283,10 @@ def collect_claude_code(cutoff_ms: int | None, project_filter: str | None) -> di
 
                             # cwdからプロジェクト名を取得
                             cwd = entry.get("cwd", "")
-                            proj_name = Path(cwd).name if cwd else project_name_from_dir
+                            proj_name = cwd or project_name_from_dir
 
                             messages.append({
-                                "text": text[:500],
+                                "text": text,
                                 "timestamp": ts_display,
                                 "timestamp_ms": ts_ms or 0,
                                 "project": proj_name,
@@ -325,10 +342,10 @@ def collect_copilot_chat(cutoff_ms: int | None, project_filter: str | None) -> d
                                     if cutoff_ms and file_mtime_ms < cutoff_ms:
                                         continue
                                     all_prompts.append({
-                                        "text": text[:500],
+                                        "text": text,
                                         "timestamp": ts_to_iso(file_mtime_ms),
                                         "timestamp_ms": file_mtime_ms,
-                                        "project": vscdb_path.parent.name[:12],
+                                        "project": redact(vscdb_path.parent.name)[:12],
                                     })
                 except (json.JSONDecodeError, AttributeError):
                     pass
@@ -385,10 +402,10 @@ def collect_cline(cutoff_ms: int | None) -> dict:
                     if text:
                         file_mtime_ms = int(history_file.stat().st_mtime * 1000)
                         all_prompts.append({
-                            "text": text[:500],
+                            "text": text,
                             "timestamp": ts_to_iso(file_mtime_ms),
                             "timestamp_ms": file_mtime_ms,
-                            "project": task_dir.name[:12],
+                            "project": redact(task_dir.name)[:12],
                         })
         except (json.JSONDecodeError, OSError):
             continue
@@ -442,10 +459,10 @@ def collect_roo_code(cutoff_ms: int | None) -> dict:
                     if text:
                         file_mtime_ms = int(history_file.stat().st_mtime * 1000)
                         all_prompts.append({
-                            "text": text[:500],
+                            "text": text,
                             "timestamp": ts_to_iso(file_mtime_ms),
                             "timestamp_ms": file_mtime_ms,
-                            "project": task_dir.name[:12],
+                            "project": redact(task_dir.name)[:12],
                         })
         except (json.JSONDecodeError, OSError):
             continue
@@ -481,7 +498,7 @@ def collect_windsurf(cutoff_ms: int | None) -> dict:
             if text:
                 file_mtime_ms = int(mem_file.stat().st_mtime * 1000)
                 all_entries.append({
-                    "text": text[:500],
+                    "text": text,
                     "timestamp": ts_to_iso(file_mtime_ms),
                     "timestamp_ms": file_mtime_ms,
                     "project": mem_file.parent.name,
@@ -522,10 +539,10 @@ def collect_antigravity(cutoff_ms: int | None) -> dict:
                 if text:
                     file_mtime_ms = int(log_file.stat().st_mtime * 1000)
                     all_entries.append({
-                        "text": text[:500],
+                        "text": text,
                         "timestamp": ts_to_iso(file_mtime_ms),
                         "timestamp_ms": file_mtime_ms,
-                        "project": log_file.parent.parent.parent.name[:12],
+                        "project": redact(log_file.parent.parent.parent.name)[:12],
                     })
             except (OSError, UnicodeDecodeError):
                 continue
@@ -624,7 +641,7 @@ def collect_codex(cutoff_ms: int | None, project_filter: str | None) -> dict:
                     ts_display = ts_to_iso(ts_ms) if ts_ms else "unknown"
 
                     session_messages.append({
-                        "text": text[:500],
+                        "text": text,
                         "timestamp": ts_display,
                         "timestamp_ms": ts_ms or 0,
                         "_cwd_placeholder": True,  # cwdは後で設定
@@ -644,7 +661,7 @@ def collect_codex(cutoff_ms: int | None, project_filter: str | None) -> dict:
 
             for msg in session_messages:
                 del msg["_cwd_placeholder"]
-                msg["project"] = project_name
+                msg["project"] = cwd or "unknown"
                 messages.append(msg)
 
         except (OSError, UnicodeDecodeError):
@@ -785,10 +802,10 @@ def collect_opencode(cutoff_ms: int | None, project_filter: str | None) -> dict:
                         continue
 
                 messages.append({
-                    "text": text[:500],
+                    "text": text,
                     "timestamp": ts_to_iso(timestamp_ms) if timestamp_ms else "unknown",
                     "timestamp_ms": timestamp_ms,
-                    "project": project_name or "unknown",
+                    "project": project_source or "unknown",
                 })
                 seen_message_ids.add(message_id)
         except sqlite3.Error:
@@ -840,7 +857,7 @@ def main():
             "total_messages": total_messages,
             "detected_tools": detected,
             "filter_days": args.days,
-            "filter_project": args.project,
+            "filter_project": redact(args.project) if args.project else None,
             "collected_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         },
         "sources": sources,
@@ -850,17 +867,18 @@ def main():
     secret_warnings = []
     for source in sources:
         for msg in source["messages"]:
-            findings = scan_secrets(msg["text"])
-            if findings:
-                for f in findings:
-                    secret_warnings.append({
-                        "tool": source["tool"],
-                        "project": msg.get("project", "unknown"),
-                        "timestamp": msg.get("timestamp", "unknown"),
-                        "type": f["type"],
-                        "masked_value": f["masked_value"],
-                        "prompt_excerpt": msg["text"][:80].replace("\n", " "),
-                    })
+            redacted, types = redact_with_types(msg["text"])
+            # パスは "/" を含む秘密が分割されないように、伏せてから末尾の名前にする
+            msg["project"] = Path(redact(msg["project"])).name
+            for label in types:
+                secret_warnings.append({
+                    "tool": source["tool"],
+                    "project": msg["project"],
+                    "timestamp": msg.get("timestamp", "unknown"),
+                    "type": label,
+                    "prompt_excerpt": redacted[:80].replace("\n", " "),
+                })
+            msg["text"] = redacted[:500]
     output["secret_warnings"] = secret_warnings
 
     # プロジェクト別集計
@@ -878,10 +896,11 @@ def main():
         for k, v in sorted(project_stats.items(), key=lambda x: -x[1]["count"])
     }
 
-    # Windows環境でのUTF-8出力を保証
-    if sys.platform == "win32":
-        sys.stdout.reconfigure(encoding="utf-8")
-    json.dump(output, sys.stdout, ensure_ascii=False, indent=2)
+    # mkstemp は本人だけが読める 0600 で作る
+    fd, path = tempfile.mkstemp(prefix="prompt-review-", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as f:
+        json.dump(output, f, ensure_ascii=False, indent=2)
+    print(path)
 
 
 if __name__ == "__main__":

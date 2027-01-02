@@ -1,7 +1,7 @@
 ---
 name: gemini-proofread-prompt
 description: 日本語の文章（貼られた文、ファイル、直前の Claude の返答の本文）を Gemini の Web アプリ（gemini.google.com）で校正するためのプロンプトを、オーナーの文体の規則と出力の形を全部入れて作り、pbcopy でクリップボードに入れる。「Gemini で校正するプロンプトを作って」「Gemini に推敲させたい」「Gemini 用の校正プロンプト」「この文を Gemini でチェックしたい」等で発動する。Claude 自身に推敲させたいときは使わない（`natural-japanese` や `yomiyasu` を使う）。技術書や記事の原稿の規範は `japanese-tech-writing` を使う。
-allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py *), Read, AskUserQuestion
+allowed-tools: Bash(command python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py *), Read, AskUserQuestion
 ---
 
 # Gemini Proofread Prompt — Gemini の Web アプリに貼る校正プロンプトを作る
@@ -49,7 +49,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py *), Read
 スクリプトはファイルのパスを受け取り、組み立てたプロンプトを `pbcopy` でクリップボードに入れる。
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py --spacing none --type "PR の本文" path/to/file.md
+command python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py --spacing none --type "PR の本文" path/to/file.md
 ```
 
 貼られた文や直前の返答が対象のときは、先に Write ツールで `/tmp/gemini-proofread-input.md` に書き出してから、そのパスを渡す。Bash のヒアドキュメントで渡すと、本文に `rm -rf` などの文字列があったとき PreToolUse の hook に止められる。

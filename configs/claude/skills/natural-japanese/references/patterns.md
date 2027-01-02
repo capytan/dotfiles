@@ -629,7 +629,7 @@ LLM の日本語は、短い文にも読点を打つ傾向がある。読点の�
 `scripts/check_touten.py` で候補を一覧にする。「」の中も一文として調べる。形態素解析を使わない目安のチェックなので、指摘ごとに上の「残す・足す」に当たるかを確かめる。
 
 ```bash
-python3 -I ~/.claude/skills/natural-japanese/scripts/check_touten.py <file>
+command python3 -I ~/.claude/skills/natural-japanese/scripts/check_touten.py <file>
 ```
 
 文書全体で一文あたりの読点が 1.5 個を超えたら、全体を見直す。閾値（5 字、12 字、25 字、20 字、1.5 個）は目安で、出典のある基準ではない。

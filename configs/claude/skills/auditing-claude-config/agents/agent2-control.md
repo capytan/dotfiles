@@ -29,7 +29,7 @@ Credential exposure, ALL tiers:
 MCP configuration, STANDARD+:
 - Check enabledMcpjsonServers count, >6 may impact performance
 - Check filesystem MCP has allowedDirectories configured
-- If `~/.claude/projects/.../tool-results/*` denials show breakage, output a `python3` one-liner that appends the narrowest missing path
+- If `~/.claude/projects/.../tool-results/*` denials show breakage, output a `command python3` one-liner that appends the narrowest missing path
 
 Prompt cache hygiene, ALL tiers:
 - Check CLAUDE.md or hooks for dynamic timestamps/dates in system context, they break prompt cache

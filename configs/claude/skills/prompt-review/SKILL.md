@@ -17,14 +17,15 @@ context: fork
 
 前処理スクリプト [scripts/collect.py](scripts/collect.py) を実行してデータを収集する。
 このスクリプトは Claude Code, GitHub Copilot Chat, Cline, Roo Code, Windsurf, Antigravity, OpenCode の
-ログを自動検出し、フィルタ済みのJSON を標準出力に返す。
+ログを自動検出し、フィルタ済みの JSON を `$TMPDIR` のファイルに書いて、そのパスを標準出力に返す。
+検出した秘密の文字列は `[REDACTED:種類]` に置き換わる。以下の `<データファイル>` はこのパスを指す。
 
 ### 引数からスクリプトオプションを組み立てる
 
 `$ARGUMENTS` を解析し、Bash で以下のように実行する:
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/collect.py" [OPTIONS] > /tmp/prompt-review-data.json
+command python3 "${CLAUDE_SKILL_DIR}/scripts/collect.py" [OPTIONS]
 ```
 
 収集対象ツールのログ保存場所・形式で判断に迷ったら [references/data-sources.md](references/data-sources.md) を読む。
@@ -41,12 +42,12 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/collect.py" [OPTIONS] > /tmp/prompt-review-
 
 ### 出力の読み取り
 
-スクリプト実行後、`/tmp/prompt-review-data.json` を Read で読み込む。Read は既定で先頭 2,000 行しか返さないので、先に `wc -l` で行数を確かめ、超えていれば `offset`/`limit` で最後まで分けて読む。途中までの分析で済ませない。
+スクリプト実行後、`<データファイル>` を Read で読み込む。Read は既定で先頭 2,000 行しか返さないので、先に `wc -l` で行数を確かめ、超えていれば `offset`/`limit` で最後まで分けて読む。途中までの分析で済ませない。
 
 ### スクリプト失敗・空データのフォールバック
 
 - スクリプトが非ゼロ終了した場合: stderr を要約し、検出された原因 (ログディレクトリが存在しない / 権限がない / 依存パッケージなし等) と推奨対処をユーザーに伝えて停止する
-- `/tmp/prompt-review-data.json` が存在しない、または `summary.total_messages == 0` の場合: フィルタ条件 (`$ARGUMENTS`) を緩めて再試行することを提案し、それでも空ならレポート生成せずに「対象期間/プロジェクトに対話履歴なし」と通知して停止する
+- `<データファイル>` が存在しない、または `summary.total_messages == 0` の場合: フィルタ条件 (`$ARGUMENTS`) を緩めて再試行することを提案し、それでも空ならレポート生成せずに「対象期間/プロジェクトに対話履歴なし」と通知して停止する
 
 出力JSON構造:
 ```json
@@ -77,8 +78,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/collect.py" [OPTIONS] > /tmp/prompt-review-
       "project": "some-project",
       "timestamp": "2025-10-01 12:00",
       "type": "OpenAI API Key",
-      "masked_value": "sk-abc12***xyz9",
-      "prompt_excerpt": "APIキーはsk-abc123..."
+      "prompt_excerpt": "APIキーは[REDACTED:OpenAI API Key]"
     }
   ]
 }
@@ -86,7 +86,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/collect.py" [OPTIONS] > /tmp/prompt-review-
 
 ## ステップ2: 分析
 
-Read で `/tmp/prompt-review-data.json` を読み込んだら、以下の観点で `messages` 配列内のユーザープロンプトを分析する。各観点について**具体的なエビデンス**（実際のプロンプト断片の引用）を必ず含めること。
+Read で `<データファイル>` を読み込んだら、以下の観点で `messages` 配列内のユーザープロンプトを分析する。各観点について**具体的なエビデンス**（実際のプロンプト断片の引用）を必ず含めること。
 
 ### 前処理: プロジェクト別サマリーの作成と短文応答の除外
 
@@ -152,7 +152,7 @@ Claude Code はユーザーに「〜しますか？」と確認を求めるこ�
 スクリプトが検出した API Key、Token、Password、接続文字列等のシークレットを一覧で表示し、
 ユーザーに対してキーのローテーション（再発行・無効化）を推奨する。
 
-**レポート内ではシークレットの値は絶対に平文で書かない**。スクリプトがマスク済みの値（`masked_value`）を返すので、それをそのまま使う。
+**レポート内ではシークレットの値は絶対に平文で書かない**。`type`、`project`、`timestamp`、伏せ字済みの `prompt_excerpt` で示す。
 
 ## ステップ3: レポート生成
 
@@ -163,7 +163,7 @@ Claude Code はユーザーに「〜しますか？」と確認を求めるこ�
 1. `reports/` ディレクトリが存在しない場合は Bash で `mkdir -p reports` を実行
 2. Write ツールを使って `reports/prompt-review-YYYY-MM-DD.md` に書き出す（YYYY-MM-DD は実行日）
 3. レポート生成後、ファイルパスをユーザーに通知する
-4. `rm -f /tmp/prompt-review-data.json` で収集データを消す。対話履歴の本文とシークレットの候補が `/tmp` に残らないようにするため。ステップ1 のフォールバックで止めたときも消す
+4. `rm -f <データファイル>` で収集データを消す。対話履歴の本文が一時ディレクトリに残らないようにするため。ステップ1 のフォールバックで止めたときも消す
 
 ### 記述上の注意
 

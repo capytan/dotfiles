@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """読点（、）の使い過ぎの候補を一覧にする。形態素解析は使わない目安のチェック。
 
-使い方: python3 -I check_touten.py <file>   （引数なしなら標準入力）
+使い方: command python3 -I check_touten.py <file>   （引数なしなら標準入力）
 指摘は候補であり、残すかどうかは references/patterns.md の K 節で判断する。
 """
 import re
