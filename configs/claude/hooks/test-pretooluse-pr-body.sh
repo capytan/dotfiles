@@ -12,8 +12,8 @@ pass=0
 fail=0
 
 check() {
-  local expected=$1 cmd=$2 out actual
-  out=$("$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$cmd" '{tool_name: "Bash", tool_input: {command: $c}}')")
+  local expected=$1 cmd=$2 cwd=${3:-} out actual
+  out=$("$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}')")
   actual=$([ -n "$out" ] && jq -r '.hookSpecificOutput.permissionDecision' <<<"$out" || echo allow)
   if [ "$actual" = "$expected" ]; then
     pass=$((pass + 1))
@@ -34,6 +34,25 @@ check deny 'gh pr edit 3 --body-file a.md && gh pr edit 7 --body-file b.md'
 check allow 'gh pr edit 3 --title "x"'
 check allow 'gh pr view 3'
 check allow 'git commit -m "add gh pr create hook"'
+
+# 別の repo や head の PR は、それぞれ 1 回止める
+check deny 'cd ../a && gh pr create --body-file body.md'
+check deny 'cd ../b && gh pr create --body-file body.md'
+check deny 'gh pr create --head feat-a --body-file body.md'
+check deny 'gh pr create -H feat-b --body-file body.md'
+check deny 'gh pr create --draft --body-file body.md' "$TMPDIR"
+
+# option の後ろの番号も edit の対象として読む
+check deny 'gh pr edit --body-file a.md 21'
+check deny 'gh pr edit --body-file a.md 22'
+check deny 'gh pr edit --title "a b" --body-file a.md 23'
+check deny 'gh pr edit --title "a b" --body-file a.md 24'
+
+# 本文を渡さない create は止めない
+check allow 'gh pr create --web --head feat-c'
+check allow 'gh pr create --fill --head feat-d'
+check allow 'gh pr create -f -H feat-e'
+check deny 'gh pr create --fill --body "x" --head feat-f'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
