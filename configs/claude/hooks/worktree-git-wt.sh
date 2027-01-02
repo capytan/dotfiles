@@ -7,8 +7,8 @@
 set -euo pipefail
 
 if ! command -v git-wt &>/dev/null; then
-  echo "[worktree-git-wt] WARNING: git-wt is not installed" >&2
-  exit 0
+  echo "[worktree-git-wt] git-wt is not installed" >&2
+  exit 1
 fi
 
 . "$(dirname "$0")/lib-hook-common.sh"
@@ -29,17 +29,20 @@ WorktreeCreate)
     if [[ -z "$wt_name" ]]; then
       wt_name="wt-$(printf '%s' "$input" | jq -r '.session_id // empty' | head -c 8)"
     fi
-    wt_abs_path=$(git wt "$wt_name" --nocd 2>/dev/null | tail -n 1 | xargs)
+    wt_abs_path=$(git wt "$wt_name" --nocd | tail -n 1 | xargs)
+    if [[ -z "$wt_abs_path" ]]; then
+      echo "[worktree-git-wt] git wt printed no worktree path" >&2
+      exit 1
+    fi
     echo "$wt_abs_path"
     ;;
 WorktreeRemove)
-    # Try .worktree_path first (blog post pattern), fall back to .cwd
+    # cwd はセッションの作業ディレクトリで、消す対象とは限らないので代わりに使わない
     wt_path=$(printf '%s' "$input" | jq -r '.worktree_path // empty')
     if [[ -z "$wt_path" ]]; then
-      wt_path=$(printf '%s' "$input" | jq -r '.cwd // empty')
+      echo "[worktree-git-wt] worktree_path is empty" >&2
+      exit 1
     fi
-    if [[ -n "$wt_path" ]]; then
-      git wt -d "$wt_path" 2>/dev/null || true
-    fi
+    git wt -d "$wt_path" 2>/dev/null || true
     ;;
 esac

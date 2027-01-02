@@ -28,6 +28,7 @@ bash configs/claude/hooks/test-pretooluse-validate-command.sh          # Hook va
 bash configs/claude/hooks/test-pretooluse-pr-body.sh                   # PR body review hook tests
 bash configs/claude/hooks/test-pretooluse-added-comments.sh            # Added comments review hook tests
 bash configs/claude/hooks/test-session-end-usage.sh                   # SessionEnd usage hook tests
+bash configs/claude/hooks/test-worktree-git-wt.sh                      # Worktree hook tests
 HOOK_BASH=/bin/bash bash configs/claude/hooks/test-pretooluse-validate-command.sh   # Same, under macOS bash 3.2
 ```
 
