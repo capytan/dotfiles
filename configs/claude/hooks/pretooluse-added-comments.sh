@@ -7,28 +7,69 @@ export GIT_NO_LAZY_FETCH=1
 
 INPUT=$(cat)
 # Bash のたびに動くので、対象外は fork せずに抜ける
-case $INPUT in *'gh pr'*) ;; *) exit 0 ;; esac
+case $INPUT in *'gh '*pr*create* | *'gh '*pr*new*) ;; *) exit 0 ;; esac
 . "$(dirname "$0")/lib-hook-common.sh"
 [ "$(jq -r '.tool_name // empty' <<<"$INPUT")" = "Bash" ] || exit 0
 COMMAND=$(jq -r '.tool_input.command // empty' <<<"$INPUT")
 CWD=$(jq -r '.cwd // empty' <<<"$INPUT")
 [ -n "$CWD" ] && [ -d "$CWD" ] && cd "$CWD"
 
+# 引用符の中の空白を含めて 1 語を読むための、語の部品
+part_re='"[^"]*"|'\''[^'\'']*'\''|\\.|[^[:space:]"'\''\\)]+'
+cd_re="^cd[[:space:]]+((-[LP]+|--)[[:space:]]+)*(($part_re)+)"
+assign_re="^[A-Za-z_][A-Za-z0-9_]*=($part_re)*[[:space:]]+"
+repo_flags='([[:space:]]+(-R|--repo)[[:space:]]*[^[:space:]]+)*'
+create_re="^gh${repo_flags}[[:space:]]+pr${repo_flags}[[:space:]]+(create|new)([[:space:]]|$)"
+
+# unquote <word>: シェルが cd に渡すパスを to に入れる。展開するのは $HOME と先頭の ~ だけ
+unquote() {
+  local rest=$1 part
+  to=
+  case $rest in '~' | '~/'*) to=$HOME rest=${rest#\~} ;; esac
+  while [[ $rest =~ ^($part_re) ]]; do
+    part=${BASH_REMATCH[1]}
+    rest=${rest:${#part}}
+    case $part in
+      \'*) part=${part:1:${#part}-2} ;;
+      \\*) part=${part:1} ;;
+      *)
+        part=${part#\"}
+        part=${part%\"}
+        part=${part//\$\{HOME\}/$HOME}
+        part=${part//\$HOME/$HOME}
+        ;;
+    esac
+    to+=$part
+  done
+}
+
 # 対象の repo を、前の cd から決める
-found=0 dir=$PWD
+found=0 dir=$PWD unknown=
 while IFS= read -r seg; do
-  if [[ $seg =~ ^cd[[:space:]]+([^[:space:]]+) ]]; then
-    to=${BASH_REMATCH[1]//[\"\']/}
-    case $to in '~' | '~/'*) to=$HOME${to#\~} ;; esac
-    dir=$(cd "$dir" && cd "$to" 2>/dev/null && pwd) || exit 0
-  elif [[ $seg =~ ^gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$) ]]; then
+  while [[ $seg =~ $assign_re ]]; do seg=${seg:${#BASH_REMATCH[0]}}; done
+  if [[ $seg =~ $cd_re ]]; then
+    unquote "${BASH_REMATCH[3]}"
+    # 分からない場所からの相対パスは、分からないままにする
+    [[ -n $unknown && $to != /* ]] && continue
+    if next=$(cd "$dir" && cd -- "$to" >/dev/null 2>&1 && pwd); then
+      dir=$next unknown=
+    else
+      unknown=$to
+    fi
+  elif [[ $seg =~ $create_re ]]; then
     found=1
     break
   fi
 done < <(command_segments "$COMMAND")
 [ "$found" = 1 ] || exit 0
-cd "$dir"
-git rev-parse --git-dir >/dev/null 2>&1 || exit 0
+if [ -n "$unknown" ]; then
+  deny_once added-comments-nodir "$dir
+$unknown" "対象の repo が分からないので、足したコメントを一覧にできない。自分で差分のコメントを見直してから、もう一度実行する"
+  exit 0
+fi
+# 下の pathspec の . は cwd からの相対なので、worktree の先頭で調べる
+root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$root"
 
 # 後の commit で消したコメントを出さないよう正味の差分を見る。rebase の後に main 側の変更を拾わないよう、
 # 起点は main との merge-base にする

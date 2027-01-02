@@ -17,8 +17,10 @@ pass=0
 fail=0
 
 check() {
-  local expected=$1 cmd=$2 cwd=${3:-$repo} out actual
-  out=$(HOME=${hook_home:-$HOME} "$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}')")
+  local expected=$1 cmd=$2 cwd=${3:-$repo} out actual json
+  # bash 3.2 は here-string の中も下の HOME で実行するので、mise の jq が動くように先に作る
+  json=$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}')
+  out=$(HOME=${hook_home:-$HOME} "$HOOK_BASH" "$HOOK" <<<"$json")
   actual=$([ -n "$out" ] && jq -r '.hookSpecificOutput.permissionDecision' <<<"$out" || echo allow)
   # 直後の listed が見る
   reason=$([ -n "$out" ] && jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out" || true)
@@ -144,6 +146,36 @@ check deny 'gh pr create --draft' "$TMPDIR/partial" 2>/dev/null
 listed yes '差分を取れない'
 not_ran 'lazy fetch'
 check allow 'gh pr create --draft' "$TMPDIR/partial" 2>/dev/null
+
+# check_form <command> [cwd]: 新しいコメントを足してから実行し、一覧に出て止まることを確かめる
+forms=0
+check_form() {
+  forms=$((forms + 1))
+  commit_file "form$forms.tf" "# form$forms."
+  hook_home=$TMPDIR check deny "$1" "${2:-/}"
+  listed yes "# form$forms."
+}
+mkdir "$repo/subdir"
+ln -s "$repo" "$TMPDIR/my repo"
+check_form 'gh pr create --draft' "$repo/subdir"
+check_form 'cd "$HOME/repo" && gh pr create --draft'
+check_form 'cd "${HOME}"/repo && gh pr create --draft'
+check_form 'cd -- ~/repo && gh pr create --draft'
+check_form "cd \"$TMPDIR/my repo\" && gh pr create --draft"
+check_form "cd '$TMPDIR/my repo' && gh pr create --draft"
+check_form "cd $TMPDIR/my\\ repo && gh pr create --draft"
+check_form 'GH_HOST=x gh pr create --draft' "$repo"
+check_form 'A="b c" GH_HOST=x gh pr create --draft' "$repo"
+check_form 'gh -R a/b pr create --draft' "$repo"
+check_form 'gh --repo=a/b pr create --draft' "$repo"
+check_form 'gh pr -R a/b create --draft' "$repo"
+check_form 'gh pr new --draft' "$repo"
+# cd の先が分からないときは、1 回は止める
+check deny 'cd "$REPO_DIR" && gh pr create --draft' "$repo"
+listed yes '対象の repo が分からない'
+check allow 'cd "$REPO_DIR" && gh pr create --draft' "$repo"
+# 分からない cd の後でも、絶対パスの cd で対象が決まる
+check_form "cd \"\$REPO_DIR\"; cd $repo && gh pr create --draft"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
