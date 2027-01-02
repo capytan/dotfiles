@@ -29,14 +29,14 @@ done
 - どの種類も `bash "${SKILL_DIR:?}/scripts/gh-releases.sh" <o>/<r> <plat>` で Release を見る。3 列目が `<plat>` で終わる asset の名前
 - precompiled: 168 時間以上たち、3 列目が空でない最新の tag を候補にする。30 件の中に無ければ報告して止める。`<plat>` が `darwin-arm64` で 3 列目が空の Release は、gh が darwin-amd64 の asset に落ちて入れるので、`gh-releases.sh <o>/<r> darwin-amd64` でも見る。そちらで選んだ候補は印 `Rosetta` を付け、手順 2-3 の `<plat>` を `darwin-amd64` にする
 - script: zeno.zsh と同じく、`bash "${SKILL_DIR:?}/scripts/activity-tip.sh" <o>/<r> <default branch> "$cutoff"` で 168 時間前の default branch の先頭を候補にする（`cutoff` の作り方は `zeno.md`。default branch は上のループの 4 列目から `origin/` を外したもの）
-- script の候補は、`gh api repos/<o>/<r>/compare/<今の HEAD>...<cand> --jq .status` で今の版との前後を見る（読み取りの手順で拡張のディレクトリに fetch しないよう、zeno.md の `merge-base` ではなく API を使う）。`ahead` なら候補あり、`identical` なら候補なし、`behind` なら印 `基準が 168 時間未満`（zeno.zsh と同じ扱い）、`diverged` なら force push なので止めて報告する
+- script の候補は、`bash "${SKILL_DIR:?}/scripts/tip-status.sh" <o>/<r> <今の HEAD> <cand>` で今のバージョンとの前後を見る。出力（`候補あり`・`候補なし`・`基準が 168 時間未満`・`別の系統`）の扱いは zeno.zsh と同じ。script が失敗したら止めて報告する
 - script の拡張でも、最新の Release の 3 列目が空でなければ、gh は install で precompiled として扱い、`--pin <sha>` は Release の tag として探されて失敗する。その拡張は印 `種類が変わる` を付けて要判断にし、precompiled として候補を取り直す
 - `gh extension upgrade` は使わない。precompiled は最新の Release を、script は default branch の先頭（`--force` なら `reset --hard origin/HEAD`）を入れるので、7 日ルールを通らない版が入る
 - `ispinned: true` や `.pin-<sha>` は、前回このスキルで固定した印。`gh extension upgrade`（`--all` も）は固定した拡張を `pinned extensions can not be upgraded` と出して飛ばす。ただし `--force` を付けると固定を無視して最新に上げる
 
 ## 手順 2-2: advisory
 
-SKILL.md の 2-2 の `security-advisories` を拡張の repo に向ける。Go で書かれた拡張は `gh api 'advisories?ecosystem=go&affects=github.com/<o>/<r>&per_page=10'` も見る。
+SKILL.md の 2-2 の `security-advisories` を拡張の repo に向ける。Go で書かれた拡張は `gh api 'advisories?ecosystem=go&affects=github.com/<o>/<r>&per_page=10'` と、その末尾に `&type=malware` を足したものも見る。
 
 ## 手順 2-3: 署名・checksum
 
@@ -52,7 +52,7 @@ gh attestation verify "$d/<asset の名前>" --repo <o>/<r>
 rm "$d"/*; rmdir "$d"
 ```
 
-- `gh attestation verify` が通れば「attestation あり」。404 なら「署名なし（checksum 一致）」と書き、asset の sha256 が checksums のファイルと API の `digest` に合うかを見る。checksums も `digest` も同じ Release の物なので、壊れていないことは分かるが、Release ごと差し替えられたら分からない。差し替えは次の項で見る
+- `gh attestation verify` が通れば「attestation あり」。404 なら、前の版の asset にも attestation が無いことを確かめる（あれば要判断）。無ければ「署名なし（checksum 一致）」と書き、asset の sha256 が checksums のファイルと API の `digest` に合うかを見る。checksums も `digest` も同じ Release の物なので、壊れていないことは分かるが、Release ごと差し替えられたら分からない。差し替えは次の項で見る
 - `digest` が `null`（GitHub が asset の digest を出す前の Release）なら checksums のファイルだけで照合し、checksums のファイルも無ければ「署名なし（checksum なし）」と書き、印 `checksum なし` を付けて要判断にする
 - asset の `updated_at` が `published_at` より後（公開のあとに差し替えた）か、`uploader` が前の版の Release と違う（普段は `github-actions[bot]` など）なら、印 `差し替え` を付けて要判断にする。`immutable` が false の Release は公開のあとも asset を差し替えられる
 - arm64 の macOS では、gh が落としたバイナリに ad-hoc の署名をかけ直す（`codesign --sign - --force`）ので、入っているファイルの sha256 は asset の `digest` と合わない。照合は落とした asset で行い、入っているファイルでは行わない

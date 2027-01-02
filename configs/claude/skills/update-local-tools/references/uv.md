@@ -60,5 +60,8 @@ command uv python find <PYVER> --managed-python     # 今 <PYVER> で選ばれ�
 
 - `find` が pre-release を返したら、`list` に出る最新の安定版を `uv python install <PYVER>.<patch>` で入れる（この操作も承認の範囲に入れる）。入れたあと `find` が安定版を返すことを確かめる。安定版と pre-release が両方あれば、uv は安定版を選ぶ
 - `find` が安定版を返すなら、前準備は要らない
-- mise の Python を参照したままの tool には `uv tool upgrade` を使わず、`--reinstall` で入れ直す（環境を作り直して参照先を切り替えるため）
-- `--exclude-newer "7 days"` は推移依存にも効く。推移依存の個別確認はしない
+- mise の Python を参照したままの tool は `--reinstall` で入れ直す（環境を作り直して参照先を切り替えるため）
+- `--exclude-newer <cutoff>` は推移依存にも効く。推移依存の個別確認はしない
+- 絶対時刻の `--exclude-newer` は receipt に残り、`--exclude-newer` を付けない `uv tool upgrade` はその時刻より後の版を入れない。このスキルは毎回付けるので上書きされる
+- `==` で入れると receipt の指定も `==` になる。次の回は印 `== 固定` が付き、同じコマンドで上げる（`uv tool upgrade` は `Nothing to upgrade` で終わる）
+- receipt の index が uv の設定（`uv.toml`）の index と同じなら `--default-index` を付けない。付けると receipt に同じ index が 2 つ残る

@@ -2,7 +2,7 @@
 # 承認なしで sandbox の外で走るので、読み取りだけにしてツールを更新しない。
 # brew は brew update が要るので brew-collect.sh（allow に入れない）に分け、その出力（$OUT/brew/）を読む。
 # candidates.tsv の列（check.sh が読む）: kind name cur cand published hours repo marks
-#   kind は uv-self uv-tool mise-self mise-tool brew-formula brew-dep brew-cask gh-ext-precompiled gh-ext-script zeno
+#   kind は uv-self uv-tool mise-self mise-tool brew-formula brew-dep brew-cask gh-ext-precompiled gh-ext-script zeno pin
 #   cand が空の行は候補なし（168 時間以上たった新しい版が無い）。marks は「;」区切りの印
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -37,29 +37,33 @@ collect_uv_self() {
   row uv-self uv "$cur" "$tag" "$pub" "$(hours_since "$pub")" astral-sh/uv "$marks"
 }
 
-pypi_candidate() {
-  # 168 時間以上たった安定版のうち、cur より新しく同じメジャーの最新を "<版> <公開時刻>" で出す。
-  # メジャーを跨ぐ新しい版があれば 3 列目にその版を出す。
-  local name=$1 cur=$2
-  curl -sf "https://pypi.org/pypi/$name/json" |
-    jq -r '.releases | to_entries[] | select(.value|length>0) | select(.key|test("^[0-9]+(\\.[0-9]+)*$")) | "\(.key) \(.value|map(.upload_time_iso_8601)|min)"' > "$OUT/pypi-$name.txt" || return 1
-  local best="" bestpub="" cross="" v t
+# 標準入力の "<版> <公開時刻>" から、168 時間以上たち cur より新しい同じメジャーの最新を "<版> <公開時刻> <メジャーを跨ぐ版> <その公開時刻>" で出す。
+# 呼んだ側の read は先頭の空白を詰めるので、空の列は「-」で出す。
+pick_candidate() {
+  local name=$1 cur=$2 best="" bestpub="" cross="" crosspub="" v t
   while read -r v t; do
     is_old "$t" || continue
     ver_lt "$cur" "$v" || continue
     if [ "$(major_prefix "$name" "$cur")" = "$(major_prefix "$name" "$v")" ]; then
       if [ -z "$best" ] || ver_lt "$best" "$v"; then best=$v bestpub=$t; fi
-    elif [ -z "$cross" ] || ver_lt "$cross" "$v"; then cross=$v
+    elif [ -z "$cross" ] || ver_lt "$cross" "$v"; then cross=$v crosspub=$t
     fi
-  done < "$OUT/pypi-$name.txt"
-  echo "$best $bestpub $cross"
+  done
+  echo "${best:--} ${bestpub:--} ${cross:--} ${crosspub:--}"
+}
+
+pypi_candidate() {
+  local name=$1 cur=$2
+  curl -sf "https://pypi.org/pypi/$name/json" |
+    jq -r '.releases | to_entries[] | select(any(.value[]; .yanked|not)) | select(.key|test("^[0-9]+(\\.[0-9]+)*$")) | "\(.key) \(.value|map(.upload_time_iso_8601)|min)"' > "$OUT/pypi-$name.txt" || return 1
+  pick_candidate "$name" "$cur" < "$OUT/pypi-$name.txt"
 }
 
 collect_uv_tools() {
-  local tool_dir pydir name cur home marks best pub cross listed
+  local tool_dir pydir name cur home marks best pub cross crosspub listed
   tool_dir=$(command uv tool dir) || { err "uv tool dir が失敗"; return; }
   pydir=$(command uv python dir)
-  listed=$(command uv tool list 2>&1) || true
+  listed=$(command uv tool list --show-version-specifiers 2>&1) || true
   echo "$listed" > "$OUT/uv-tool-list.txt"
   for d in "$tool_dir"/*/; do
     name=$(basename "$d")
@@ -70,15 +74,17 @@ collect_uv_tools() {
       cur=$(ls -d "$d"/lib/python*/site-packages/*.dist-info 2>/dev/null | sed -nE "s#.*/$(echo "$name" | tr '-' '_')-([^-]+)\.dist-info#\1#ip" | head -1)
     fi
     home=$(sed -nE 's/^home = //p' "$d/pyvenv.cfg" 2>/dev/null)
-    case "$home" in "$pydir"/*) ;; *) marks="${marks:+$marks;}mise の Python（$home）" ;; esac
-    read -r best pub cross <<< "$(pypi_candidate "$name" "$cur")"
+    case "$home" in "$pydir"/*) ;; *) marks="${marks:+$marks;}mise の Python（${home}）" ;; esac
+    echo "$listed" | awk -v n="$name" '$1==n && /\[required: ==/{found=1} END{exit !found}' && marks="${marks:+$marks;}== 固定"
+    read -r best pub cross crosspub <<< "$(pypi_candidate "$name" "$cur")"
+    best=$(undash "$best") pub=$(undash "$pub") cross=$(undash "$cross") crosspub=$(undash "$crosspub")
     [ -s "$OUT/pypi-$name.txt" ] || { err "$name: PyPI が取れない"; marks="${marks:+$marks;}公開時刻不明"; }
-    [ -n "$cross" ] && marks="${marks:+$marks;}メジャー跨ぎの $cross は対象外"
+    [ -n "$cross" ] && row uv-tool "$name" "$cur" "$cross" "$crosspub" "$(hours_since "$crosspub")" "pypi:$name" "${marks:+$marks;}メジャー跨ぎ"
     if [ -z "$best" ]; then
       # 壊れた tool と mise の Python の tool は、版が同じでも入れ直しの候補にする。
       if [ -n "$marks" ] && echo "$marks" | grep -qE '壊れている|mise の Python'; then
         row uv-tool "$name" "$cur" "$cur" "" "" "pypi:$name" "$marks"
-      else
+      elif [ -z "$cross" ] || [ -n "$marks" ]; then
         row uv-tool "$name" "$cur" "" "" "" "pypi:$name" "$marks"
       fi
     else
@@ -172,16 +178,19 @@ collect_brew() {
     elif grep -qxF "$name" "$d/onreq.txt"; then kind=brew-formula
     else kind=brew-dep; fi
     # info の版は revision（_1）を含まないので、cur と候補の版は outdated の値を使う。
-    local entry
-    entry=$(jq -c --arg n "$name" --arg s "${name##*/}" 'first((.formulae + .casks)[] | select(.name==$n or .name==$s))' "$d/outdated.json")
+    # 同じ名前の formula と cask があるので、outdated も種類の側だけを引く。deps.tsv は formula の分しか無い。
+    local entry list=formulae
+    [ -z "$sha" ] || list=casks
+    entry=$(jq -c --arg n "$name" --arg s "${name##*/}" --arg list "$list" 'first(.[$list][] | select(.name==$n or .name==$s))' "$d/outdated.json")
     ver=$(jq -r '.current_version // empty' <<< "$entry")
     # 複数のバージョンが入っていると tag を引けないので、dry-run が上げる元として出したもの、無ければ一番新しいものにする。
-    cur=$(awk -F'\t' -v n="$name" '$2==n && $3!="-"{print $3; exit}' "$d/deps.tsv")
+    cur=""
+    [ -n "$sha" ] || cur=$(awk -F'\t' -v n="$name" '$2==n && $3!="-"{print $3; exit}' "$d/deps.tsv")
     [ -n "$cur" ] || cur=$(jq -r '.installed_versions[]?' <<< "$entry" | sort -V | tail -1)
     up=$(printf '%s\n%s\n' "$url" "$home" | sed -nE 's#.*github\.com/([^/]+/[^/#?]+).*#\1#p' | sed -E 's/\.git$//' | head -1)
     marks=""
     [ "$tap" = homebrew/core ] || [ "$kind" = brew-cask ] || marks="第三者 tap"
-    if [ -z "$ver" ]; then
+    if [ -z "$ver" ] && [ -z "$sha" ]; then
       ver=$(awk -F'\t' -v n="$name" '$2==n && $3=="-"{print $4; exit}' "$d/deps.tsv")
       marks="${marks:+$marks;}新しく入る"
     fi
@@ -193,25 +202,27 @@ collect_brew() {
     if [ -n "$cur" ] && [ "$(major_prefix "$name" "${cur%%_*}")" != "$(major_prefix "$name" "${ver%%_*}")" ]; then
       if [ "$kind" = brew-dep ]; then marks="${marks:+$marks;}依存のメジャー跨ぎ"; else marks="${marks:+$marks;}メジャー跨ぎ"; fi
     fi
-    [ "${cur%_*}" = "${ver%_*}" ] && marks="${marks:+$marks;}revision だけ"
+    [ "$(rev_base "$cur")" = "$(rev_base "$ver")" ] && marks="${marks:+$marks;}revision だけ"
     if [ -z "$pub" ]; then marks="${marks:+$marks;}公開時刻不明"
     elif [ "$tap" = homebrew/core ] && [ "$kind" != brew-cask ] && ! is_old "$pub"; then marks="${marks:+$marks;}168 時間未満"
     fi
     row "$kind" "$name" "$cur" "$ver" "$pub" "$( [ -n "$pub" ] && hours_since "$pub")" "$up" "$marks" >> "$d/rows.tsv"
   done 3< "$d/info.tsv"
   # 親に付ける印。homebrew/core の依存の新しさは見送りの理由にしないので、第三者 tap と公開時刻不明の依存と分ける。
-  local young core_young dm together
+  local young core_young unknown dm together
   while IFS=$'\t' read -r -u 3 kind name cur ver pub h up marks; do
     marks=$(undash "$marks"); pub=$(undash "$pub"); h=$(undash "$h"); up=$(undash "$up"); cur=$(undash "$cur")
     if [ "$kind" = brew-formula ]; then
-      young="" core_young=""
+      young="" core_young="" unknown=""
       while read -r dep; do
-        dm=$(awk -F'\t' -v n="$dep" '$2==n && ($6=="-" || $6+0 < 168){print ($6!="-" && $8!~/第三者 tap/ ? "core" : "other")" "n"("$6"h)"}' "$d/rows.tsv")
+        dm=$(awk -F'\t' -v n="$dep" '$2==n && ($6=="-" || $6+0 < 168){print ($6=="-" ? "unknown" : $8~/第三者 tap/ ? "tap" : "core")" "n"("$6"h)"}' "$d/rows.tsv")
         case "$dm" in
           "core "*) core_young="${core_young:+$core_young,}${dm#core }" ;;
-          "other "*) young="${young:+$young,}${dm#other }" ;;
+          "tap "*) young="${young:+$young,}${dm#tap }" ;;
+          "unknown "*) unknown="${unknown:+$unknown,}${dm#unknown }" ;;
         esac
       done < <(awk -F'\t' -v p="$name" '$1==p{print $2}' "$d/deps.tsv")
+      [ -n "$unknown" ] && marks="${marks:+$marks;}公開時刻不明の依存: $unknown"
       [ -n "$young" ] && marks="${marks:+$marks;}依存が 168 時間未満: $young"
       [ -n "$core_young" ] && marks="${marks:+$marks;}core の依存が 168 時間未満: $core_young"
       together=$(awk -F'\t' -v p="$name" '$1==p{print $2}' "$d/deps.tsv" | paste -sd, -)
@@ -250,13 +261,13 @@ collect_gh_ext() {
       marks=""
       [ -n "$(bash "$SCRIPTS/gh-releases.sh" "$repo" "$PLAT" | head -1 | awk '{print $3}')" ] && marks="種類が変わる"
       if [ -z "$cand" ]; then row gh-ext-script "$name" "$head" "" "" "" "$repo" "${marks:+$marks;}公開時刻不明"; continue; fi
-      status=$(gh api "repos/$repo/compare/$head...$cand" --jq .status 2>/dev/null)
+      status=$(bash "$SCRIPTS/tip-status.sh" "$repo" "$head" "$cand") || status="前後を判定できない（止めて報告）"
       case "$status" in
-        identical) row gh-ext-script "$name" "$head" "" "" "" "$repo" "$marks" ;;
-        ahead) row gh-ext-script "$name" "$head" "$cand" "$ts" "$(hours_since "$ts")" "$repo" "$marks" ;;
-        behind) row gh-ext-script "$name" "$head" "$cand" "$ts" "$(hours_since "$ts")" "$repo" "${marks:+$marks;}基準が 168 時間未満" ;;
-        *) row gh-ext-script "$name" "$head" "$cand" "$ts" "$(hours_since "$ts")" "$repo" "${marks:+$marks;}compare=$status（force push の疑い。止めて報告）" ;;
+        候補なし) row gh-ext-script "$name" "$head" "" "" "" "$repo" "$marks"; continue ;;
+        候補あり) ;;
+        *) marks="${marks:+$marks;}$status" ;;
       esac
+      row gh-ext-script "$name" "$head" "$cand" "$ts" "$(hours_since "$ts")" "$repo" "$marks"
     else
       err "$name: 種類が分からない（install の残りなど）"
     fi
@@ -264,7 +275,7 @@ collect_gh_ext() {
 }
 
 collect_zeno() {
-  local Z=~/.local/share/zeno base head cand ts marks=""
+  local Z=~/.local/share/zeno base head cand ts status marks=""
   [ -d "$Z/.git" ] || return
   base=$(git -C ~/dotfiles show origin/main:install.sh | sed -nE 's/^ZENO_COMMIT="([0-9a-f]{40})"$/\1/p')
   git -C "$Z" fetch --quiet origin main || { err "zeno: fetch が失敗"; return; }
@@ -278,11 +289,47 @@ collect_zeno() {
     return
   fi
   if ! git -C "$Z" merge-base --is-ancestor "$cand" origin/main; then marks="${marks:+$marks;}上流の main に載っていない（force push。止めて報告）"
-  elif [ "$base" = "$cand" ]; then row zeno zeno.zsh "$base" "" "" "" yuki-yano/zeno.zsh "$marks"; return
-  elif git -C "$Z" merge-base --is-ancestor "$base" "$cand"; then :
-  elif git -C "$Z" merge-base --is-ancestor "$cand" "$base"; then marks="${marks:+$marks;}基準が 168 時間未満"
-  else marks="${marks:+$marks;}別の系統（止めて報告）"; fi
+  else
+    status=$(bash "$SCRIPTS/tip-status.sh" yuki-yano/zeno.zsh "$base" "$cand") || status="前後を判定できない（止めて報告）"
+    case "$status" in
+      候補なし) row zeno zeno.zsh "$base" "" "" "" yuki-yano/zeno.zsh "$marks"; return ;;
+      候補あり) ;;
+      *) marks="${marks:+$marks;}$status" ;;
+    esac
+  fi
   row zeno zeno.zsh "$base" "$cand" "$ts" "$(hours_since "$ts")" yuki-yano/zeno.zsh "$marks"
+}
+
+pin_row() {
+  local name=$1 cur=${2#v} repo=$3 cur_sha=${4:-} best pub cross marks="" tag sha date
+  [ -n "$cur" ] || { err "$name: 固定したバージョンを読めない"; return; }
+  bash "$SCRIPTS/gh-releases.sh" "$repo" > "$OUT/pin-releases.txt" || { err "$name: Release が取れない"; return; }
+  read -r best pub cross _ <<< "$(sed -nE 's/^v?([0-9]+(\.[0-9]+)*) /\1 /p' "$OUT/pin-releases.txt" | pick_candidate "$name" "$cur")"
+  best=$(undash "$best") pub=$(undash "$pub") cross=$(undash "$cross")
+  [ -n "$cross" ] && marks="メジャー跨ぎの $cross は対象外"
+  if [ -n "$cur_sha" ] && [ -n "$best" ]; then
+    tag=$(awk -v v="$best" '$1==v || $1=="v"v{print $1; exit}' "$OUT/pin-releases.txt")
+    read -r sha date <<< "$(gh api "repos/$repo/commits/$tag" --jq '"\(.sha) \(.commit.committer.date)"' 2>/dev/null)"
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { err "$name: $tag の SHA が取れない"; return; }
+    marks="${marks:+$marks;}今の SHA=$cur_sha;候補の SHA=$sha"
+    # Release の公開日は tag を付け替えても変わらない。
+    [[ "$date" > "$pub" ]] && marks="$marks;tag の commit が Release より後（付け替えの疑い。止めて報告）"
+  fi
+  row pin "$name" "$cur" "$best" "$pub" "$( [ -n "$pub" ] && hours_since "$pub")" "$repo" "$marks"
+}
+
+# mise の外で固定したバージョン。zeno と同じく本体の origin/main から読む。
+collect_pins() {
+  local at="origin/main" uses action ver sha
+  pin_row pin:gitleaks "$(git -C ~/dotfiles show "$at:.github/workflows/gitleaks.yml" | sed -nE 's/^ *GITLEAKS_VERSION: *([0-9.]+).*/\1/p')" gitleaks/gitleaks
+  pin_row pin:nvim "$(git -C ~/dotfiles show "$at:install.sh" | sed -nE 's/^ *NVIM_VERSION="([0-9.]+)".*/\1/p')" neovim/neovim
+  pin_row pin:safe-chain "$(git -C ~/dotfiles show "$at:README.md" | sed -nE 's#.*safe-chain/releases/download/([0-9.]+)/.*#\1#p' | head -1)" AikidoSec/safe-chain
+  uses=$(git -C ~/dotfiles grep -h -E '^[ -]*uses: ' "$at" -- .github/workflows) || { err "GitHub Actions の uses: を読めない"; return; }
+  while read -r -u 3 action ver sha; do
+    if [ "$ver" = - ]; then err "$action: SHA とバージョンのコメントで固定されていない"; continue; fi
+    pin_row "pin:$action" "$ver" "$(cut -d/ -f1,2 <<< "$action")" "$sha"
+  done 3< <(sed -E -e 's/^[ -]*uses: *//' -e '/^\.\//d' <<< "$uses" |
+    sed -E -e 's/^([^@ ]+)@([0-9a-f]{40}) *# *(v?[0-9.]+).*/\1 \3 \2/' -e t -e 's/^([^@ ]+).*/\1 - -/' | sort -u)
 }
 
 {
@@ -293,9 +340,10 @@ collect_zeno() {
   collect_brew
   collect_gh_ext
   collect_zeno
+  collect_pins
 } >> "$TSV"
 
-echo "基準時刻: $(base_time)（168 時間前: $C）"
+echo "基準時刻: $(base_time)（168 時間前: ${C}）"
 echo "uv tool の Python の minor: $(cat "$OUT/pyver" 2>/dev/null)（find: $(head -1 "$OUT/pyver-find.txt" 2>/dev/null)）"
 echo
 echo "## 候補（cand が空でない行）"
@@ -303,6 +351,7 @@ printf 'kind\tname\tcur\tcand\tpublished\thours\trepo\tmarks\n'
 awk -F'\t' '$4!="-"' "$TSV"
 echo
 echo "## 候補なし: $(awk -F'\t' '$4=="-"{print $2}' "$TSV" | paste -sd' ' -)"
+awk -F'\t' '$4=="-" && $8!="-"{print "  " $2 ": " $8}' "$TSV"
 if [ -s "$ERR" ]; then echo; echo "## 失敗"; cat "$ERR"; fi
 echo
 echo "出力: $TSV"

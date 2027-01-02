@@ -45,6 +45,9 @@ major_prefix() {
   esac
 }
 
+# brew の revision（`_<数字>`）だけを除いた版。`1.0_x` のような名前は別のバージョンとして残す。
+rev_base() { [[ "$1" =~ ^(.*)_[0-9]+$ ]] && echo "${BASH_REMATCH[1]}" || echo "$1"; }
+
 ver_lt() {
   [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]
 }
