@@ -18,7 +18,7 @@ fail=0
 
 check() {
   local expected=$1 cmd=$2 cwd=${3:-$repo} out actual
-  out=$("$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}')")
+  out=$(HOME=${hook_home:-$HOME} "$HOOK_BASH" "$HOOK" <<<"$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}')")
   actual=$([ -n "$out" ] && jq -r '.hookSpecificOutput.permissionDecision' <<<"$out" || echo allow)
   # 直後の listed が見る
   reason=$([ -n "$out" ] && jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out" || true)
@@ -80,6 +80,70 @@ check deny "cd $repo && gh pr create --draft" "$TMPDIR"
 # 一覧に出しきれなかった分は次の回に出す
 check deny 'gh pr create --draft'
 listed yes 'd.tf:41: # d41'
+
+# 出しきれていないコメントが残ると、後の一覧を埋める
+commit_file d.tf '# cd'
+hook_home=$TMPDIR check deny "cd ~/repo && gh pr create --draft" /
+
+commit_file e.c "$(printf '#include <x.h>\n// e')"
+check deny 'gh pr create --draft'
+listed yes 'e.c:2: // e'
+listed no '#include'
+
+# 対象の repo の設定にあるプログラムは実行しない
+printf '#!/bin/sh\ntouch "%s/ran"\n' "$TMPDIR" >"$TMPDIR/ext.sh"
+chmod +x "$TMPDIR/ext.sh"
+not_ran() {
+  if [ -e "$TMPDIR/ran" ]; then
+    fail=$((fail + 1))
+    printf 'FAIL  ran external program: %s\n' "$1"
+    rm "$TMPDIR/ran"
+  else
+    pass=$((pass + 1))
+  fi
+}
+
+git -C "$repo" config diff.external "$TMPDIR/ext.sh"
+commit_file f.tf '# f'
+check deny 'gh pr create --draft'
+not_ran diff.external
+git -C "$repo" config --unset diff.external
+
+git -C "$repo" config diff.x.textconv "$TMPDIR/ext.sh"
+commit_file .gitattributes '*.tf diff=x'
+commit_file g.tf '# g'
+check deny 'gh pr create --draft'
+not_ran textconv
+
+# submodule の中の差分でも実行しない
+git init -q -b main "$TMPDIR/sub"
+printf 'x\n' >"$TMPDIR/sub/a"
+git -C "$TMPDIR/sub" add a
+git -C "$TMPDIR/sub" -c user.name=t -c user.email=t@example.com commit -q -m a
+git -C "$repo" -c protocol.file.allow=always submodule --quiet add "$TMPDIR/sub" sub
+git -C "$repo/sub" config diff.external "$TMPDIR/ext.sh"
+git -C "$repo" config diff.submodule diff
+commit_file h.tf '# h'
+check deny 'gh pr create --draft'
+not_ran 'submodule diff.external'
+git -C "$repo" config --unset diff.submodule
+
+# 名前を変えただけのファイルは、足したコメントに数えない
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+git -C "$repo" mv h.tf i.tf
+git -C "$repo" -c user.name=t -c user.email=t@example.com commit -q -m mv
+check allow 'gh pr create --draft'
+git -C "$repo" update-ref refs/remotes/origin/main "$(git -C "$repo" rev-list --max-parents=0 HEAD)"
+
+git -C "$repo" config uploadpack.allowFilter true
+git clone -q --no-checkout --filter=blob:none "file://$repo" "$TMPDIR/partial"
+git -C "$TMPDIR/partial" update-ref refs/remotes/origin/main "$(git -C "$repo" rev-list --max-parents=0 HEAD)"
+git -C "$TMPDIR/partial" config remote.origin.uploadpack "$TMPDIR/ext.sh; git-upload-pack"
+# blob が無くて差分を取れないときも、1 回は止める
+check deny 'gh pr create --draft' "$TMPDIR/partial" 2>/dev/null
+listed yes '差分を取れない'
+not_ran 'lazy fetch'
+check allow 'gh pr create --draft' "$TMPDIR/partial" 2>/dev/null
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

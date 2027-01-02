@@ -2,6 +2,9 @@
 # PreToolUse hook: まだ見せていない足したコードのコメントがある gh pr create を止め、コメントを一覧にして見直させる
 set -euo pipefail
 
+# partial clone で足りない object を取りに行くと、対象の repo の設定にあるプログラムが起動する
+export GIT_NO_LAZY_FETCH=1
+
 INPUT=$(cat)
 # Bash のたびに動くので、対象外は fork せずに抜ける
 case $INPUT in *'gh pr'*) ;; *) exit 0 ;; esac
@@ -15,7 +18,9 @@ CWD=$(jq -r '.cwd // empty' <<<"$INPUT")
 found=0 dir=$PWD
 while IFS= read -r seg; do
   if [[ $seg =~ ^cd[[:space:]]+([^[:space:]]+) ]]; then
-    dir=$(cd "$dir" && cd "${BASH_REMATCH[1]//[\"\']/}" 2>/dev/null && pwd) || exit 0
+    to=${BASH_REMATCH[1]//[\"\']/}
+    case $to in '~' | '~/'*) to=$HOME${to#\~} ;; esac
+    dir=$(cd "$dir" && cd "$to" 2>/dev/null && pwd) || exit 0
   elif [[ $seg =~ ^gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$) ]]; then
     found=1
     break
@@ -41,14 +46,22 @@ seen=$MARKER
 # 期限は最初に見せた時から数える
 touch -r "$seen" "$seen.stamp"
 
-# Markdown などの見出しと箇条書きはコメントではないので外す
-comments=$(git diff --no-color -U0 "$base" HEAD -- . ':(exclude)*.md' ':(exclude)*.mdx' ':(exclude)*.txt' ':(exclude)*.rst' | awk -v seen="$seen" '
+# Markdown などの見出しと箇条書きはコメントではないので外す。
+# git diff は diff.submodule などの設定で submodule の中の git diff を起動し、下のオプションが渡らないので diff-tree を使う
+if ! diff=$(git diff-tree -p -M --no-ext-diff --no-textconv --no-color -U0 "$base" HEAD -- . ':(exclude)*.md' ':(exclude)*.mdx' ':(exclude)*.txt' ':(exclude)*.rst'); then
+  deny_once added-comments-nodiff "$PWD
+$(git symbolic-ref -q --short HEAD || true)" "差分を取れないので、足したコメントを一覧にできない。自分で差分のコメントを見直してから、もう一度実行する"
+  exit 0
+fi
+comments=$(awk -v seen="$seen" '
   BEGIN { while ((getline l < seen) > 0) shown[l] }
   /^\+\+\+ / { file = substr($0, 7); next }
   /^@@/ { split($3, a, ","); line = substr(a[1], 2) + 0; next }
   /^\+/ {
     text = substr($0, 2)
-    if (text ~ /^[[:space:]]*(#|\/\/|\/\*|\*[[:space:]]|--[[:space:]]|<!--)/ && text !~ /^#!/) {
+    # C 系の行頭の # は preprocessor の指示
+    if (text ~ /^[[:space:]]*(#|\/\/|\/\*|\*[[:space:]]|--[[:space:]]|<!--)/ && text !~ /^#!/ &&
+        !(file ~ /\.(c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cs)$/ && text ~ /^[[:space:]]*#/)) {
       sub(/^[[:space:]]+/, "", text)
       key = file "\t" text "\t" ++count[file "\t" text]
       # 出せなかった分は覚えず、次の回に出す
@@ -58,7 +71,7 @@ comments=$(git diff --no-color -U0 "$base" HEAD -- . ':(exclude)*.md' ':(exclude
       }
     }
     line++
-  }')
+  }' <<<"$diff")
 touch -r "$seen.stamp" "$seen"
 [ -n "$comments" ] || exit 0
 
