@@ -153,6 +153,7 @@
       "Edit(//**/*.pfx)",
       "Edit(//**/*.p12)",
       "Edit(//**/*.jks)",
+      "Edit(//**/.dev.vars*)",
       "Edit(~/.claude/skills/update-local-tools/scripts/**)",
       "Edit(~/dotfiles/configs/claude/skills/update-local-tools/scripts/**)"
     ],
@@ -358,7 +359,6 @@
       "Edit(~/ghq/**/*secret*)",
       "Edit(~/dev/**/*secret*)",
       "Edit(//**/*.key)",
-      "Edit(//**/.dev.vars*)",
       "Edit(//**/.env*)",
       "Edit(//**/secrets/**)",
       "Edit(//**/credentials/**)",

@@ -169,7 +169,8 @@ ask|file-only|key|
 ask|file-only|password|
 ask|file-only|secret|
 ask|root-only|*.key|
-ask|root-only|.dev.vars*|
+ask|read-only|.dev.vars*|
+deny|edit-only|.dev.vars*|
 ask|source|rb|
 ask|source|go|
 ask|source|py|
@@ -218,6 +219,8 @@ file_globs() {
       esac
       ;;
     root-only) printf '%s\n' "//**/$2" ;;
+    read-only) [ "$3" != Read ] || printf '%s\n' "//**/$2" ;;
+    edit-only) [ "$3" != Edit ] || printf '%s\n' "//**/$2" ;;
     dotenv) printf '%s\n' "//**/$2*" ;;
     dir) printf '%s\n' "//**/$2/**" ;;
     home-dir) printf '%s\n' "~/$2/**" ;;
@@ -348,7 +351,7 @@ while IFS='|' read -r tier kind name tokens; do
       # validator は拾わない (Bash では false positive 過多)
       check allow "cat notes/api_$name.txt"
       ;;
-    source | root-only) ;;
+    source | root-only | read-only | edit-only) ;;
     *)
       fail=$((fail + 1))
       printf 'FAIL  unknown kind: %s\n' "$kind"

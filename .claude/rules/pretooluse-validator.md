@@ -62,7 +62,8 @@ bash が double quote 内 / unquoted heredoc 本文で**実行**を起こせる�
 - `ext` / `key`: validator も settings.json (`//**/`) も cwd の内外を問わない。例外は pem で、settings.json は cwd と `~/ghq` と `~/dev` だけ。`Read()` の deny は sandbox にも反映されるので、`//**/` にすると `/etc/ssl` の証明書が読めなくなる
 - `home-dir` / `home-file`: validator は場所を問わず拾い、settings.json は `~/` 配下だけ。Bash の文字列からは `~` / `$HOME` / 絶対パスを区別できないので、validator は場所を問わないしかない
 - `file-only` (`*key*` 等): settings.json だけ。Bash では false positive が多すぎるので validator は拾わない。`*token*` と `*key*` は `!` で除外するために相対パターンにしてあり、cwd の外には反映されない。`*password*` と `*secret*` は cwd と `~/ghq` と `~/dev` だけ (`//**/` はディレクトリ名にもマッチし、その下が全部 ask になる)
-- `root-only` (`*.key`、`.dev.vars*`): settings.json の `//**/` の ask だけ。validator は拾わない
+- `root-only` (`*.key`): settings.json の `//**/` の ask だけ。validator は拾わない
+- `read-only` / `edit-only` (`.dev.vars*`): 読み取りは ask、編集は deny。どちらも settings.json の `//**/` だけで、validator は拾わない。編集を deny にするのは、sandbox の書き込みの拒否に反映させるため (ask は反映されない)
 - Linux の sandbox の `denyRead` は `//**/` のパターンを対象にしないので、鍵と pfx / p12 / jks の `Read()` deny には相対パターンも置く
 - `source` (`!**/*.rb` 等): settings.json だけ。名前に key や token を含むソースコードを ask から除く。`!` は前にあるルールだけを打ち消すので、`*token*` と `*key*` の後ろ、`*password*`、`*secret*`、`.env`、`secrets/` の前に置く (並びもテストで固定)。password と secret を除かないのは、`secret_token.rb` や `secrets.tf` のように値を直に書くファイルがあるため。設定やメモに使う拡張子 (`.json` `.yml` `.txt` `.md` など) と拡張子なしは除かない。除く側を列挙するのは、知らない拡張子を ask に残すため
 
