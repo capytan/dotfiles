@@ -34,7 +34,7 @@ AGENTS.md checks, COMPLEX multi-module only:
 - Ensure it explains when to consult each AGENTS.md, not just links
 
 MCP token cost, ALL tiers:
-- Take the server count from `servers(N)` in the MCP section and estimate token overhead, ~200 tokens/tool and ~25 tools/server. `N` leaves out rejected and disabled servers; plugin, connector, and managed servers are not in the dump
+- Take the server count from `servers(N)` in the MCP section and estimate token overhead, ~200 tokens/tool and ~25 tools/server. `N` leaves out rejected, disabled, and skipped (invalid definition) servers; plugin, connector, and managed servers are not in the dump
 - A source in the MCP section reading `(cannot load: ...)`, `(empty file)`, or `(unexpected type ...)` is a broken config to report. The count is then incomplete, not zero. `(no file)` is normal
 - Flag servers with an `(invalid ...)` type, and `mcpServers` written in a settings file, which Claude Code ignores
 - If estimated MCP tokens >10% of 200K context, flag context pressure

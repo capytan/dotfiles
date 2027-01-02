@@ -20,9 +20,10 @@ Hooks checks:
 
 allowedTools hygiene, ALL tiers:
 - The dump shows each rule as tool, program, wildcard, and `[flags]`
-- A rule is dangerous when the commands it matches include running with more privilege, deleting or overwriting files, or rewriting or removing what a remote has. The flags judge only `sudo`, `rm`, output redirects, and `git push`
-- Flag genuinely dangerous rules only: `any-command`, `sudo`, `recursive-delete` with `any-target` or `targets-root-or-home`, a wildcard rule with `redirect`, and `force-push` with `names-main` or `any-ref`
-- `recursive-delete` alone is limited to the paths the rule names; do not flag it
+- A rule is dangerous when the commands it matches include running with more privilege, deleting or overwriting files, or rewriting or removing what a remote has. The flags judge only `sudo`, `rm`, output redirects, `git push`, and commands that run any command
+- Flag genuinely dangerous rules only: `any-command`, `sudo`, `any-target`, `recursive-delete` with a wildcard or `targets-root-or-home`, a wildcard rule with `redirect`, `any-ref`, and `force-push` with `names-main`
+- `*` matches any text including spaces, so a path or branch prefix before it does not limit the rule
+- `unchecked` means the rule could not be judged: list it for the user to read, as neither dangerous nor safe
 - Do NOT flag: path-hardcoded commands, debug/test commands, brew/launchctl/maintenance commands -- these are normal personal workflow entries
 
 Credential exposure, ALL tiers:
@@ -32,7 +33,7 @@ Credential exposure, ALL tiers:
 - Do NOT flag user-scoped files like `~/.mcp.json` just because credentials are intentionally stored there
 
 MCP configuration, STANDARD+:
-- Check filesystem MCP has allowedDirectories configured. The dump gives their number and kind (`filesystem-root`, `home`, `under-home`, `in-project`, `outside-home`, `relative`), not the paths; flag `filesystem-root` and `home` as too broad
+- Check filesystem MCP has allowedDirectories configured. The dump gives their number and kind (`filesystem-root`, `home`, `under-home`, `in-project`, `contains-home`, `outside-home`, `relative`), not the paths; flag `filesystem-root`, `home`, and `contains-home` as too broad
 - If `~/.claude/projects/.../tool-results/*` denials show breakage, output a `command python3` one-liner that appends the narrowest missing path
 
 Prompt cache hygiene, ALL tiers:

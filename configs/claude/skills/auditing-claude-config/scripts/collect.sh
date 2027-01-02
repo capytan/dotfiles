@@ -45,8 +45,10 @@ desc_text() {
   sed -e 's/^[^:]*:description:[[:space:]]*[|>][-+0-9]*[[:space:]]*$//' -e 's/^[^:]*:description:[[:space:]]*//' -e 's/^[[:space:]]*//'
 }
 
+# True when any part of the path below the project or home directory is a link
 linked() {
-  [ -L "$1" ] || [ -L "$(dirname "$1")" ] || [ -L "$2" ] || [ -L "$(dirname "$2")" ]
+  local base=${2%/.claude/skills}
+  [ "$(readlink -f "$1")" != "$(readlink -f "$base")${1#"$base"}" ]
 }
 
 skill_desc() {
@@ -82,7 +84,7 @@ echo "local_claude: $(cat "$P/CLAUDE.md" 2>/dev/null | size)"
 echo "rules: $(find "$P/.claude/rules" -name "*.md" 2>/dev/null | while IFS= read -r f; do cat "$f"; done | size)"
 echo "skill_desc: $(skill_desc | desc_text | size)"
 PROJECT="$P" REDACT_PL="$REDACT_PL" command python3 - <<'PY' 2>/dev/null || echo "(unavailable: python3 failed; hooks, MCP, and allowedTools not collected)"
-import collections, json, os, re, shlex, subprocess
+import collections, json, os, re, subprocess
 
 project = os.environ['PROJECT']
 
@@ -182,102 +184,51 @@ def hooks_summary(hooks):
         out[event if re.fullmatch(r'\w{1,40}', event) else '(other)'] = rows
     return out
 
-# An allow rule is dangerous when the commands it matches run with more privilege,
-# delete or overwrite files, or rewrite or remove what a remote has. Only sudo, rm,
-# output redirects, and git push are judged, on each command the rule names, not on
-# words that merely appear in it.
-# Commands that run another command, with their options that take a value
-WRAPPERS = {'env': ('-u', '-C'), 'nohup': (), 'time': (), 'command': (), 'exec': ('-a',), 'nice': ('-n',),
-            'timeout': ('-s', '-k'), 'xargs': ('-n', '-I', '-P', '-L', '-d', '-E', '-s'),
-            'sudo': ('-u', '-g', '-C', '-D', '-p', '-h', '-r', '-t', '-U')}
-SEPARATORS = {';', '&', '&&', '|', '||', '|&', '(', ')', '-exec', '-execdir'}
+# Flags are matched on the rule's text, wherever a command sits in it, because "*"
+# and shell syntax make command positions unreliable. A missing flag reads as safe,
+# so only forms known to be harmless are cancelled, and a rule that cannot be
+# judged is marked "unchecked".
+RUNNERS = r'(?:\S*/)?(?:sudo|env|nohup|time|command|exec|nice|timeout|xargs|bash|sh|zsh)'
+ANY_COMMAND = rf'(?:{RUNNERS}(?:\s+(?:-\S+|\d\S*|\w+=\S*))*\s+)*(?:\*|{RUNNERS}\*)'
 
-def tokens(spec):
-    lexer = shlex.shlex(spec, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    try:
-        return list(lexer)
-    except ValueError:
-        return spec.split()
-
-def command_flags(words, flags):
-    while words:
-        word = words.pop(0)
-        if re.match(r'\w+=', word):
-            continue
-        name = word.rsplit('/', 1)[-1]
-        # "rm*" also matches "rm" followed by any arguments
-        if len(name) > 1 and name.endswith('*'):
-            name, words = name[:-1], ['*'] + words
-        if name not in WRAPPERS:
-            break
-        if name == 'sudo':
-            flags.add('sudo')
-        while words and (words[0].startswith('-') or re.fullmatch(r'\d+[smhd]?', words[0])):
-            if words.pop(0) in WRAPPERS[name] and words:
-                words.pop(0)
-    else:
-        return
-    if name == '*':
-        flags.add('any-command')
-    elif name in ('bash', 'sh', 'zsh'):
-        if words == ['*']:
-            flags.add('any-command')
-        elif len(words) > 1 and re.fullmatch(r'-[a-z]*c', words[0]):
-            scan(words[1], flags)
-    elif name == 'rm':
-        options = [w for w in words if w.startswith('-')]
-        targets = [w for w in words if not w.startswith('-')]
-        open_option = any(o.endswith('*') for o in options)
-        any_target = open_option or any(t in ('*', '.', '..', './*', '../*', '.*') for t in targets)
-        root = any(re.fullmatch(r'(/|~|\$HOME|\$\{HOME\})/?\*?', t) for t in targets)
-        # A bare "*" also matches "-r"
-        if any(re.match(r'-[a-zA-Z]*[rR]|--recursive', o) for o in options) or '*' in targets or open_option:
-            flags.add('recursive-delete')
-        if any_target:
-            flags.add('any-target')
-        if root:
-            flags.add('targets-root-or-home')
-    elif name == 'git':
-        while words and words[0].startswith('-'):
-            if words.pop(0) in ('-C', '-c') and words:
-                words.pop(0)
-        if not words:
-            return
-        sub, args = words[0], words[1:]
-        if sub in ('*', 'push*') or (sub == 'push' and '*' in args):
-            flags.update(('force-push', 'any-ref'))
-        if sub == 'push':
-            if any(re.match(r'--(force|mirror|delete|prune)|-[a-zA-Z]*[fd]|[+:]', a) for a in args):
-                flags.add('force-push')
-                # With no ref after the remote, the current branch is pushed, which can be main
-                if len([a for a in args if not a.startswith('-')]) < 2 or {'--all', '--mirror'} & set(args):
-                    flags.add('any-ref')
-            if any(re.search(r'(^|[:/+])(main|master)\*?$', a) for a in args):
-                flags.add('names-main')
-
-def scan(spec, flags):
+def bash_flags(spec):
     # "cmd:*" is the older spelling of "cmd *"
-    if spec.endswith(':*'):
-        spec = spec[:-2] + ' *'
-    words, command = tokens(spec), []
-    while words:
-        word = words.pop(0)
-        if '>' in word and set(word) <= set('<>&|'):
-            target = words.pop(0) if words else ''
-            if command and command[-1].isdigit():
-                command.pop()
-            if target != '/dev/null' and not (word == '>&' and re.fullmatch(r'\d+|-', target)):
-                flags.add('redirect')
-        elif word in SEPARATORS:
-            command_flags(command, flags)
-            command = []
-        else:
-            command.append(word)
-    command_flags(command, flags)
+    normal = spec[:-2] + ' *' if spec.endswith(':*') else spec
+    # "git rm" and "--rm" are not rm; duplicating a descriptor or writing to /dev/null changes no file
+    text = re.sub(r'(?<![\w-])git\s+rm(?![\w-])|--rm(?![\w-])', '_', spec)
+    text = re.sub(r'\d*>&(\d+|-)(?![\w./])|>>?\s*/dev/null(?![\w./-])', '', text)
+    # A quoted ">" is a pattern to grep and a redirect to "bash -c"
+    unquoted = re.sub(r'"[^"]*"|\'[^\']*\'', '_', text)
+    push = r'(?<![\w-])push\b[^;&|\n]*'
+    flags = {label for label, found in (
+        ('sudo', re.search(r'\bsudo\b', spec)),
+        # "rm *" and "rm:*" allow the recursive form too
+        ('recursive-delete', re.search(r'\brm\b[^;&|]*?\s(-[a-zA-Z]*[rR]|--recursive)|\brm(\s+|:)?\*$', text)
+                             or re.search(r'(?<![\w-])rm(\s+-\S+)*\s+\*(\s|$)', text)),
+        # "*" matches any text, including spaces and further arguments
+        ('any-target', re.search(r'(?<![\w-])rm\b[^;&|\n]*\*', text)),
+        ('targets-root-or-home', re.search(r'\brm\b[^;&|]*?\s["\']?(/|~|\$HOME|\$\{HOME\})["\']?/?(\*|:\*)?["\']?(\s|$)', text)),
+        ('redirect', re.search(r'>', unquoted)),
+        ('force-push', re.search(r'\bpush\b.*(\s-[a-zA-Z]*f|--force)', spec)
+                       or re.search(push + r'\s(-[a-zA-Z]*d\b|--(mirror|delete|prune)\b|[+:]\S)', normal)),
+        ('names-main', re.search(r'\bpush\b.*\b(main|master)\b', spec)),
+    ) if found}
+    if re.search(push + r'\*', normal) or re.fullmatch(r'(\S*/)?git(\*|(\s+-[Cc]\s+\S+|\s+-\S+)*\s+\*)', normal):
+        flags.update(('force-push', 'any-ref'))
+    # With no ref after the remote, the current branch is pushed, which can be main
+    if 'force-push' in flags and (re.search(push + r'\s--(all|mirror)\b', normal) or
+                                  re.search(r'(?<![\w-])push(\s+-\S+)*(\s+[^-\s;&|]\S*)?(\s+-\S+)*\s*($|[;&|])', normal)):
+        flags.add('any-ref')
+    if re.fullmatch(ANY_COMMAND, normal) and not re.match(r'command\s+-[vV]\s', normal):
+        flags.add('any-command')
+    # Compound commands, a wildcard as the program, or a quoted ">" are beyond text matching
+    first = normal.split()[:1]
+    if not flags and (re.search(r'[;&|<(){}`\n#]|\$\(', unquoted) or '>' in text or (first and '*' in first[0])):
+        flags.add('unchecked')
+    return flags
 
 ORDER = ('any-command', 'sudo', 'recursive-delete', 'any-target', 'targets-root-or-home',
-         'redirect', 'force-push', 'any-ref', 'names-main', 'possible-secret')
+         'redirect', 'force-push', 'any-ref', 'names-main', 'unchecked', 'possible-secret')
 
 def rule_summary(rule):
     m = re.fullmatch(r'([A-Za-z_][\w*-]*)(?:\((.*)\))?', rule if isinstance(rule, str) else '', re.S)
@@ -290,7 +241,7 @@ def rule_summary(rule):
     if tool == 'Bash':
         words = spec.split()
         head = program(words[0].split(':')[0]) + ' ' if words and words[0] != '*' else ''
-        scan(spec, flags)
+        flags = bash_flags(spec)
     if has_secret(spec):
         flags.add('possible-secret')
     wildcard = '*' if '*' in spec else ''
@@ -329,7 +280,7 @@ root = os.path.realpath(root)
 state_path = os.path.expanduser('~/.claude.json')
 state, state_error = load(state_path)
 entry = next((v for k, v in get(state, 'projects', dict).items()
-              if isinstance(v, dict) and os.path.realpath(k) == root), {})
+              if isinstance(v, dict) and '\0' not in k and os.path.realpath(k) == root), {})
 
 # Highest precedence first; .mcp.json is also read from parent directories, nearest first
 sources = [('local', f'{state_path} projects[{root}]', entry, state_error)]
@@ -360,11 +311,13 @@ def transport(definition):
         return '(invalid: not an object)'
     kind = definition.get('type')
     if kind is None:
-        return '(invalid: url without type)' if 'url' in definition else 'stdio'
+        if 'url' in definition:
+            return '(invalid: url without type)'
+        return 'stdio' if 'command' in definition else '(invalid: no command)'
     kind = 'http' if kind == 'streamable-http' else kind
     return kind if kind in ('stdio', 'http', 'sse', 'ws', 'sdk') else '(other)'
 
-seen, active, rows, unreadable = set(), {}, [], False
+connected, pending, active, rows, unreadable = set(), set(), {}, [], False
 for scope, path, data, error in sources:
     print(f'--- {scope}: {path} ---')
     defined = data.get('mcpServers', {})
@@ -373,17 +326,23 @@ for scope, path, data, error in sources:
     unreadable = unreadable or error not in (None, '(no file)')
     print(error or f'defined: {len(defined)}')
     for name, definition in ({} if error else defined).items():
-        status = 'enabled'
+        kind, status = transport(definition), 'enabled'
         if scope == 'project':
             status = 'rejected' if name in rejected else 'approved' if approve_all or name in approved else 'pending-approval'
         if name in disabled:
             status = 'disabled'
-        if name in seen:
+        if name in connected or (scope == 'project' and name in pending):
             status = 'shadowed'
-        elif status not in ('rejected', 'disabled'):
+        elif kind.startswith('(invalid'):
+            status = 'skipped'
+        elif status in ('enabled', 'approved'):
+            connected.add(name)
             active[name] = definition
-        seen.add(name)
-        rows.append(f'server={label(name)} scope={scope} type={transport(definition)} status={status}')
+        elif status == 'pending-approval':
+            # Until it is approved, a lower scope's definition of the name is the one connected
+            pending.add(name)
+            active[name] = definition
+        rows.append(f'server={label(name)} scope={scope} type={kind} status={status}')
 
 n = len(active)
 incomplete = ', incomplete: a source could not be read' if unreadable else ''
@@ -411,6 +370,8 @@ def directory_kind(value):
         return 'filesystem-root'
     if path == home:
         return 'home'
+    if home.startswith(path + os.sep):
+        return 'contains-home'
     if path == root or path.startswith(root + os.sep):
         return 'in-project'
     return 'under-home' if path.startswith(home + os.sep) else 'outside-home'
@@ -425,6 +386,8 @@ if isinstance(fs, dict):
         flag = next((i for i, v in enumerate(args[:-1]) if v in ('--allowed-directories', '--allowedDirectories')), None)
         found = [args[flag + 1]] if flag is not None else [v for v in args if v.startswith('/') or (v.startswith('~') and len(v) > 1)]
 print('filesystem_present:', 'yes' if 'filesystem' in active else 'unknown (a source could not be read)' if unreadable else 'no')
+if isinstance(found, list):
+    found = [v for v in found if not (isinstance(v, str) and '\0' in v)]
 if not found:
     print('allowedDirectories: (missing or not detected)')
 elif not isinstance(found, list):
@@ -503,9 +466,8 @@ for DIR in "$P/.claude/skills" "$HOME/.claude/skills"; do
     SIZE=$(size < "$f")
     DESC=$(desc_lines "$f" | desc_text | size)
     IS_LINK="no"; LINK_TARGET=""
-    SKILL_DIR=$(dirname "$f")
     if linked "$f" "$DIR"; then
-      IS_LINK="yes"; LINK_TARGET=$(readlink -f "$SKILL_DIR")
+      IS_LINK="yes"; LINK_TARGET=$(dirname "$(readlink -f "$f")")
     fi
     echo "path=$f $SIZE desc_${DESC%% *} symlink=$IS_LINK target=$LINK_TARGET"
   done

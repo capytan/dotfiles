@@ -45,7 +45,7 @@ class CollectTest(unittest.TestCase):
                   'headers': {'X-Custom': 'DUMMYHEADER'}, 'env': {'A': 'DUMMYMCPENV'}, 'args': ['DUMMYARG']}
         self.write(self.project / '.mcp.json', {'mcpServers': {'a': server}})
         self.write(self.home / '.claude.json', {
-            'mcpServers': {'b': server, 'filesystem': {'args': ['/srv/DUMMYARGDIR']}},
+            'mcpServers': {'b': server, 'filesystem': {'command': 'x', 'args': ['/srv/DUMMYARGDIR']}},
             'projects': {str(self.project): {'mcpServers': {'c': server}}}})
         self.write(self.project / '.claude' / 'settings.local.json', {
             'env': {'A': 'DUMMYENV'},
@@ -59,7 +59,7 @@ class CollectTest(unittest.TestCase):
         self.assertIn('Bash(deploy …*) [possible-secret] x1', out)
         self.assertIn('"possible-secret"', self.section(out, 'hooks'))
         for value in ({'x': 'DUMMYDICT'}, ['/srv/DUMMYLIST', {'y': 'DUMMYNESTED'}], 'DUMMYSTRING'):
-            self.write(self.home / '.claude.json', {'mcpServers': {'filesystem': {'allowedDirectories': value}}})
+            self.write(self.home / '.claude.json', {'mcpServers': {'filesystem': {'command': 'x', 'allowedDirectories': value}}})
             self.assertEqual(re.findall(r'DUMMY\w*', self.collect()), [])
 
     def test_missing_empty_and_broken_files_are_told_apart(self):
@@ -80,50 +80,73 @@ class CollectTest(unittest.TestCase):
         worktree = self.base / 'work' / 'wt'
         self.git(self.project, 'worktree', 'add', '-q', str(worktree), '-b', 'wt')
         self.write(self.home / '.claude.json', {
-            'mcpServers': {'user-only': {'command': 'x'}, 'dup': {'command': 'x'}},
+            'mcpServers': {name: {'command': 'x'} for name in ('user-only', 'dup', 'dup-no', 'dup-wait')},
             'projects': {str(self.project): {'mcpServers': {'dup': {'type': 'sse', 'url': 'u'}}}}})
         self.write(self.base / 'work' / '.mcp.json', {'mcpServers': {'parent': {'type': 'streamable-http', 'url': 'u'}}})
-        self.write(worktree / '.mcp.json', {'mcpServers': {'no': {'command': 'x'}}})
+        self.write(worktree / '.mcp.json', {'mcpServers': {
+            'no': {'command': 'x'}, 'dup-no': {'command': 'x'}, 'dup-wait': {'command': 'x'}, 'yes': {'command': 'x'},
+            'off': {'command': 'x'}, 'url-only': {'url': 'u'}, 'empty': {}}})
         self.write(worktree / '.claude' / 'settings.json',
-                   {'disabledMcpjsonServers': ['no'], 'mcpServers': {'ignored': {}}})
+                   {'disabledMcpjsonServers': ['no', 'dup-no'], 'enabledMcpjsonServers': ['yes'],
+                    'disabledMcpServers': ['off'], 'mcpServers': {'ignored': {}}})
+        self.write(worktree / '.claude' / 'settings.local.json', '{broken')
         mcp = self.section(self.collect(worktree), 'MCP')
-        self.assertIn('servers(3): dup, parent, user-only\n', mcp)
+        self.assertIn('servers(6): dup, dup-wait, yes, parent, user-only, dup-no\n', mcp)
         for row in ('server=dup scope=local type=sse status=enabled',
                     'server=dup scope=user type=stdio status=shadowed',
                     'server=parent scope=project type=http status=pending-approval',
                     'server=no scope=project type=stdio status=rejected',
+                    'server=dup-no scope=user type=stdio status=enabled',
+                    'server=dup-wait scope=user type=stdio status=enabled',
+                    'server=yes scope=project type=stdio status=approved',
+                    'server=off scope=project type=stdio status=disabled',
+                    'server=url-only scope=project type=(invalid: url without type) status=skipped',
+                    'server=empty scope=project type=(invalid: no command) status=skipped',
+                    'approval settings not read: --- local:',
                     'ignored (Claude Code does not read mcpServers from settings)'):
             self.assertIn(row, mcp)
+
+    def test_allowed_directories_are_printed_as_kinds(self):
+        paths = [str(self.base), 'a\0b', '/a\0b', str(self.home)]
+        self.write(self.home / '.claude.json', {
+            'mcpServers': {'filesystem': {'command': 'x', 'args': paths}}, 'projects': {'/a\0b': {}}})
+        out = self.collect()
+        self.assertIn('allowedDirectories: 2 (contains-home, home)\n', out)
+        self.assertIn('=== allowedTools count ===\n--- user:', out)
 
     def test_allow_rule_flags(self):
         expected = {
             'Bash(rm *)': 'recursive-delete, any-target',
             'Bash(rm -f *)': 'recursive-delete, any-target',
             'Bash(rm:*)': 'recursive-delete, any-target',
-            'Bash(rm -rf /*)': 'recursive-delete, targets-root-or-home',
+            'Bash(rm file*)': 'any-target',
+            'Bash(rm -rf /*)': 'recursive-delete, any-target, targets-root-or-home',
             'Bash(rm -rf "$HOME")': 'recursive-delete, targets-root-or-home',
-            'Bash(rm -rf ./dist/*)': 'recursive-delete',
-            'Bash(rm file*)': '',
-            'Bash(cd x && xargs -0 rm -rf)': 'recursive-delete',
+            'Bash(rm -rf ./dist/*)': 'recursive-delete, any-target',
             'Bash(find . -exec rm -r {} +)': 'recursive-delete',
-            'Bash(bash -c "rm -rf /")': 'recursive-delete, targets-root-or-home',
+            'Bash(echo a#b && rm -rf /)': 'recursive-delete, targets-root-or-home',
+            'Bash(eval "rm -rf /")': 'recursive-delete, targets-root-or-home',
+            'Bash(if x; then sudo reboot; fi)': 'sudo',
             'Bash(git rm -r *)': '',
             'Bash(docker run --rm *)': '',
             'Bash(make 2>&1 *)': '',
             'Bash(make >/dev/null *)': '',
-            'Bash(grep "a>b" *)': '',
+            'Bash(command -v *)': '',
+            'Bash(grep "a>b" *)': 'unchecked',
+            'Bash(cd x && make *)': 'unchecked',
             'Bash(make > out.log *)': 'redirect',
             'Bash(git push *)': 'force-push, any-ref',
             'Bash(git *)': 'force-push, any-ref',
+            'Bash(git push origin feature/*)': 'force-push, any-ref',
             'Bash(git push origin +main)': 'force-push, names-main',
-            'Bash(git -C x push --force origin main)': 'force-push, names-main',
-            'Bash(git push origin feature/*)': '',
-            'Bash(sudo *)': 'any-command, sudo',
-            'Bash(*)': 'any-command',
-            'Bash(bash*)': 'any-command',
-            'Bash(sudo -n rm -rf /)': 'sudo, recursive-delete, targets-root-or-home',
+            'Bash(git --git-dir x push --force origin main)': 'force-push, names-main',
             'Bash(git push --force)': 'force-push, any-ref',
             'Bash(git push --mirror origin)': 'force-push, any-ref',
+            'Bash(git push origin topic)': '',
+            'Bash(sudo *)': 'any-command, sudo',
+            'Bash(bash -c *)': 'any-command',
+            'Bash(bash*)': 'any-command',
+            'Bash(*)': 'any-command',
         }
         # One rule per settings file, so three rules share a run
         files = (self.home / '.claude' / 'settings.json', self.project / '.claude' / 'settings.json',
@@ -152,6 +175,7 @@ class CollectTest(unittest.TestCase):
         (self.home / '.claude' / 'skills').symlink_to(dots / 'skills')
         out = self.collect()
         self.assertIn('crlf desc', self.section(out, 'skill descriptions'))
+        self.assertIn('description: crlf desc\n', self.section(out, 'SKILL FRONTMATTER'))
         inventory = self.section(out, 'SKILL INVENTORY')
         self.assertRegex(inventory, r'multi/SKILL.md .*desc_chars=24 symlink=no')
         self.assertRegex(inventory, r'linked/SKILL.md .*desc_chars=10 symlink=yes')
@@ -167,6 +191,10 @@ class CollectTest(unittest.TestCase):
         self.assertIn('link=file-link ', provenance)
         self.assertIn('repo_path=skills/linked/', provenance)
         self.assertIn('link=gone target=(broken link)', provenance)
+        (self.home / '.claude' / 'skills' / 'group').symlink_to(dots / 'skills')
+        out = self.collect()
+        self.assertIn(f'link=linked target={dots}/skills/linked\n', self.section(out, 'SKILL SYMLINK PROVENANCE'))
+        self.assertRegex(self.section(out, 'SKILL INVENTORY'), rf'file-link/SKILL.md .*target={dots}/skills/linked\n')
 
     def test_a_newline_in_a_file_name_counts_once(self):
         self.write(self.project / 'a\nb', '')
