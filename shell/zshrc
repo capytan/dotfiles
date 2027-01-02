@@ -3,6 +3,14 @@
 
 DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
 
+# zprofile runs only in login shells
+if [[ -z "$DOTFILES_PLATFORM" ]]; then
+  case "$OSTYPE" in
+    darwin*) export DOTFILES_PLATFORM="macos" ;;
+    linux*)  export DOTFILES_PLATFORM="ubuntu" ;;
+  esac
+fi
+
 # Shared modules (numbered prefix order: 01-options → 08-zeno)
 for f in "$DOTFILES_DIR"/shell/zsh/[0-9]*.zsh(N); do
   source "$f"

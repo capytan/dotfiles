@@ -98,7 +98,10 @@ link_file "$DOTFILES_DIR/configs/herdr/scripts/claude-usage.sh" \
 # 6. Alacritty configuration
 # =============================================================================
 info "Setting up Alacritty configuration..."
-link_file "$DOTFILES_DIR/configs/alacritty/alacritty.toml"       "$HOME/.config/alacritty/alacritty.toml"
+# Ubuntu takes its own alacritty.toml; linking both to one dst fails the verification below
+ALACRITTY_CONF="$DOTFILES_DIR/configs/alacritty/alacritty.toml"
+[[ "$PLATFORM" == "ubuntu" ]] && ALACRITTY_CONF="$DOTFILES_DIR/platform/ubuntu/alacritty.toml"
+link_file "$ALACRITTY_CONF" "$HOME/.config/alacritty/alacritty.toml"
 link_file "$DOTFILES_DIR/configs/alacritty/shared.toml"          "$HOME/.config/alacritty/shared.toml"
 link_file "$DOTFILES_DIR/configs/alacritty/theme.toml"           "$HOME/.config/alacritty/theme.toml"
 link_file "$DOTFILES_DIR/configs/alacritty/font.toml"            "$HOME/.config/alacritty/font.toml"
@@ -209,12 +212,6 @@ if [[ "$PLATFORM" == "macos" ]]; then
 
 elif [[ "$PLATFORM" == "ubuntu" ]]; then
   info "Setting up Ubuntu-specific configurations..."
-  # Ubuntu Alacritty config (TOML version)
-  if [[ -f "$DOTFILES_DIR/platform/ubuntu/alacritty.toml" ]]; then
-    link_file "$DOTFILES_DIR/platform/ubuntu/alacritty.toml" \
-      "$HOME/.config/alacritty/alacritty.toml"
-  fi
-
   # Neovim from the official release tarball: apt's neovim is older than
   # LazyVim's minimum (0.11.2). Pinned; bump only to a release published 7+ days ago
   NVIM_VERSION="0.12.6"

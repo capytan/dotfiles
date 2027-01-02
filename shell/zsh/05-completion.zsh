@@ -1,13 +1,14 @@
 #!/usr/bin/env zsh
 # Completion system (shared across platforms)
 
+# compinit reads fpath once, so completion dirs go above it
+[[ -n "$ASDF_DIR" ]] && fpath=($ASDF_DIR/completions $fpath)
 autoload -Uz compinit && compinit
 
 zstyle ':completion:*' auto-description 'specify: %d'
 zstyle ':completion:*' completer _expand _complete _correct _approximate
 zstyle ':completion:*' format 'Completing %d'
 zstyle ':completion:*' group-name ''
-zstyle ':completion:*' menu select=2
 zstyle ':completion:*:default' list-colors ${(s.:.)LS_COLORS}
 zstyle ':completion:*' list-colors ''
 zstyle ':completion:*' list-prompt %SAt %p: Hit TAB for more, or the character to insert%s
