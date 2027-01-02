@@ -27,43 +27,178 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
-# クレデンシャル・シークレット検出パターン
+# キー名の後の区切りと値。閉じ引用符は JSON と、エスケープされた JSON のキーに要る
+_ASSIGN = (
+    r"""(?:\\*["'])?\s*"""
+    # 型注釈。型名を限らないと、値を型と読んで後ろの語を値にする
+    r"(?:[?!]?:[ \t]*(?:Optional\[)?(?:str|string|bytes|SecretStr)\]?(?:[ \t]*\|[ \t]*(?:None|null|undefined))?[ \t]*(?==))?"
+    r"(?::=|=>|!==?|===?|[:=])\s*"
+    r"(?:"
+    # YAML の block scalar。1 行目と同じインデントが続く間を値にする
+    r"[|>][-+0-9]*[ \t]*(?:#[^\n]*)?\r?\n(?:[ \t]*\r?\n)*(?P<value_block>(?P<indent>[ \t]+)[^\n]*"
+    r"(?:\r?\n(?:(?P=indent)[^\n]*|[ \t]*(?=\r?\n)))*)"
+    r"|(?:Basic|Bearer|Token)[ \t]+(?P<value_auth>\S+)"
+    # エスケープされた引用符。開きと同じ数の \ を持つ引用符までを値にする
+    r"""|(?P<quote>\\+["'])(?P<value_escaped>[^\n]*?)(?<!\\)(?P=quote)\S*"""
+    # 閉じ引用符の後の \S* は、引用符で始まる値の伏せる範囲を \S+ より狭くしないためにある
+    r"""|"(?P<value_dq>(?:\\.|[^"\\\n])*)"\S*"""
+    r"""|'(?P<value_sq>(?:\\.|[^'\\\n])*)'\S*"""
+    r"|(?P<value_bare>\S+)"
+    r")"
+)
+
+_USERINFO = r'[^\s:]*:(?P<value>\S+)@'
+
+# キーの直前が英数字でも、エスケープの末尾なら語の途中ではない。後読みは固定長なので並べる
+_AFTER_ESCAPE = (
+    r"(?<=\\[nrt])|(?<=%[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=\\x[0-9A-Fa-f]{2})"
+)
+# "task-admin-..." や "highs_..." のような語の途中を除く
+_LEFT = r"(?:(?<![A-Za-z0-9])|" + _AFTER_ESCAPE + ")"
+
+# クレデンシャル・シークレット検出パターン。value で始まるグループは、再掲を探す値
 SECRET_PATTERNS = [
-    (r'(?i)(api[_-]?key|apikey)\s*[:=]\s*\S+', "API Key"),
-    (r'(?i)(secret|token|password|passwd|pwd)\s*[:=]\s*\S+', "Secret・Token・Password"),
-    (r'(?i)(access[_-]?key|secret[_-]?key)\s*[:=]\s*\S+', "Access Key"),
-    (r'(?i)(bearer\s+)[A-Za-z0-9\-._~+/]+=*', "Bearer Token"),
+    (r'(?i)(api[_-]?key|apikey)' + _ASSIGN, "API Key"),
+    (r'(?i)(secret|token|password|passwd|pwd)' + _ASSIGN, "Secret・Token・Password"),
+    (r'(?i)(access[_-]?key|secret[_-]?key)' + _ASSIGN, "Access Key"),
+    (r'(?i)(bearer\s+)(?P<value>[A-Za-z0-9\-._~+/]+=*)', "Bearer Token"),
     (r'sk-[A-Za-z0-9]{20,}', "OpenAI API Key"),
+    (_LEFT + r'sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{20,}', "OpenAI API Key"),
+    # 大文字を含む本体は乱数の列なので、語の途中でも伏せる
+    (r'sk-(?:proj|svcacct|admin)-(?=[a-z0-9_\-]*[A-Z])[A-Za-z0-9_\-]{20,}', "OpenAI API Key"),
     (r'sk-ant-[A-Za-z0-9_\-]{20,}', "Anthropic API Key"),
     (r'ghp_[A-Za-z0-9]{36,}', "GitHub Personal Access Token"),
+    (r'github_pat_[A-Za-z0-9_]{22,}', "GitHub Personal Access Token"),
     (r'gho_[A-Za-z0-9]{36,}', "GitHub OAuth Token"),
+    # JWT を含む形式があるので "." と "-" も値に含める
+    (_LEFT + r'gh[sur]_[A-Za-z0-9._\-]{36,}', "GitHub App Token"),
+    (r'gh[sur]_(?=[a-z0-9._\-]{0,35}[A-Z])[A-Za-z0-9._\-]{36,}', "GitHub App Token"),
     (r'AIza[A-Za-z0-9\-_]{35}', "Google API Key"),
+    (r'(?:(?<![A-Z0-9])|' + _AFTER_ESCAPE + r')(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])', "AWS Access Key ID"),
+    (r'(?i)aws[_-]?secret[_-]?access[_-]?key[\w-]*' + _ASSIGN, "AWS Key"),
+    (r'(?i)aws[_-]?(access|secret)[_-]?key\S*?' + _ASSIGN, "AWS Key"),
+    # 上は引用符の中の空白まで伏せ、こちらはキー名に続く文字列の後ろの区切りまで伏せる
     (r'(?i)aws[_-]?(access|secret)[_-]?key\S*\s*[:=]\s*\S+', "AWS Key"),
-    (r'xox[bpras]-[A-Za-z0-9\-]{10,}', "Slack Token"),
+    (r'(?:xox[bpraes]|xapp)-[A-Za-z0-9\-]{10,}', "Slack Token"),
+    # "," は引用符で閉じたキーの後だけ区切りにする。値に小文字以外を求めるのは、英文の語を除くため
+    (r'(?i)authorization(?:(?:\\*["\'])?\]?\s*(?:=>|[:=])|\\*["\']\]?\s*,)\s*f?(?:\\*["\'])?(?:basic|token)[ \t]+\{?'
+     r'(?-i:(?=[a-z\-._~+/]*[A-Z0-9=]))(?P<value>[A-Za-z0-9\-._~+/]{8,}=*)', "Authorization Header"),
     # ヘッダーだけに一致させると鍵の本体が残る。END が無ければ末尾まで伏せる
-    (r'-----BEGIN\s+(?:[A-Z]+\s+)*PRIVATE\s+KEY-----[\s\S]*?(?:-----END\s+(?:[A-Z]+\s+)*PRIVATE\s+KEY-----|\Z)', "Private Key"),
-    (r'(?i)(mongodb(\+srv)?://)\S+:\S+@', "MongoDB Connection String"),
-    (r'(?i)(postgres(ql)?://)\S+:\S+@', "PostgreSQL Connection String"),
-    (r'(?i)(mysql://)\S+:\S+@', "MySQL Connection String"),
+    (r'-----BEGIN\s+(?:[A-Z]+\s+)*PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?(?:-----END\s+(?:[A-Z]+\s+)*PRIVATE\s+KEY(?:\s+BLOCK)?-----|\Z)', "Private Key"),
+    (r'(?i)(mongodb(\+srv)?://)' + _USERINFO, "MongoDB Connection String"),
+    (r'(?i)(postgres(ql)?://)' + _USERINFO, "PostgreSQL Connection String"),
+    (r'(?i)(mysql://)' + _USERINFO, "MySQL Connection String"),
+    (r'(?i)(rediss?://)' + _USERINFO, "Redis Connection String"),
 ]
 _compiled_patterns = [(re.compile(p), label) for p, label in SECRET_PATTERNS]
 
 
-def scan_secrets(text: str) -> list[tuple[int, int, str]]:
+# 行のこれより後ろは候補にしない。重なる一致の数だけ行の残りを処理するので、時間とメモリが入力の 2 乗で増える
+_MAX_LINE_LENGTH = 2048
+# これより長い候補は登録しない。長い 1 行への一致がくり返すと、候補の合計が入力の 2 乗で増える
+_MAX_VALUE_LENGTH = 512
+
+
+def is_distinctive(value: str) -> bool:
+    """キー名が無くても伏せる値かどうか。短い値やふつうの単語まで伏せると、文が読めなくなる"""
+    return (
+        8 <= len(value) <= _MAX_VALUE_LENGTH
+        and re.search(r"[A-Za-z]", value) is not None
+        and re.search(r"[0-9!@#%^&*]", value) is not None
+    )
+
+
+def is_random_like(value: str) -> bool:
+    """2 語目以降と区切りの後ろは周りの文のことがあるので、乱数らしいものに限る"""
+    return (
+        all(re.search(p, value) for p in ("[a-z]", "[A-Z]", "[0-9]"))
+        # パス、"Qwen2.5-Coder" のようなバージョン入りの名前
+        and re.search(r"\\|/.*\.[A-Za-z]{1,4}$|[0-9]\.[0-9]", value) is None
+        # "Node20" のような名前とバージョン
+        and re.fullmatch(r"[A-Za-z]+[-_]?v?[0-9]+(?:\.[0-9]+)*", value) is None
+    )
+
+
+def split_candidates(piece: str, label: str) -> tuple[list[str], list[str]]:
+    """1 行か 1 語を区切る。後ろの一覧は、別の項目のことがある部分"""
+    # 値の後ろには、区切り、記号、日本語が空白なしで続く
+    ascii_run = re.search(r"[!-~]+", piece)
+    run = ascii_run.group() if ascii_run else ""
+    # 最初の区切りより後ろは、クエリの別のパラメータや別の項目のことがある
+    head = re.split(r"[&,;`|#]", run, maxsplit=1)[0]
+    # これらは秘密の一部のこともあるので、上の候補を残したまま、手前までも足す
+    parts = [piece, run, head, re.split(r"[&,;`|#:*<)\\]", run, maxsplit=1)[0]]
+    if label.endswith("Connection String"):
+        # 一致は最後の "@" まで伸びるので、後ろに "@" があるとホスト名を含む
+        parts.append(run.split("@", 1)[0])
+    rest = []
+    # "a;値" の値だけの再掲も伏せる。"=" を含む部分は別の項目の代入なので除く
+    if re.fullmatch(r"null|true|false|[0-9.]*", head.strip(" \"'")) is None:
+        rest = [x for x in re.split(r"[,;]", run.split("&", 1)[0])[1:] if "=" not in x]
+    return parts, rest
+
+
+def reappearing_candidates(group: str, label: str, seen: set[tuple[str, str]]) -> list[str]:
+    """一致した値から、再掲を探す文字列の候補を作る"""
+    candidates = []
+    for line in group.splitlines():
+        line = line[:_MAX_LINE_LENGTH]
+        # 重なる一致は block scalar の同じ行を何度も含むので、行ごとに 1 回だけ作る
+        if (line, label) in seen:
+            continue
+        seen.add((line, label))
+        parts, later = split_candidates(line, label)
+        # 引用符や block scalar の中では、秘密が 2 語目以降にあることがある
+        for word in line.split()[1:]:
+            later += sum(split_candidates(word, label), [])
+        for raw, is_later in [(p, False) for p in parts] + [(p, True) for p in later]:
+            part = raw.strip(" \t\"'`\\,;.()[]{}<>")
+            # パスと URL は秘密でないことが多く、伏せるとプロジェクト名とほかの文が消える
+            if (is_distinctive(part) and not part.startswith(("/", "~/", "http://", "https://"))
+                    and (not is_later or (is_random_like(part) and not re.search(r"\w\(", raw)))):
+                candidates.append(part)
+    return candidates
+
+
+def iter_matches(pattern: re.Pattern, text: str):
+    """重なるものも含めて一致を返す。finditer では、前の一致がキー名まで消費すると後ろの値が漏れる"""
+    match = pattern.search(text)
+    while match:
+        yield match
+        match = pattern.search(text, match.start() + 1)
+
+
+def find_secret_values(texts: list[str]) -> dict[str, str]:
+    """検出した値のうち、再掲も伏せるものを {値: 種類} で返す"""
+    values = {}
+    seen = set()
+    for text in texts:
+        for pattern, label in _compiled_patterns:
+            for match in iter_matches(pattern, text):
+                for name, group in match.groupdict().items():
+                    if not name.startswith("value") or not group:
+                        continue
+                    for part in reappearing_candidates(group, label, seen):
+                        values.setdefault(part, label)
+    return values
+
+
+def scan_secrets(text: str, values: dict[str, str]) -> list[tuple[int, int, str]]:
     """テキスト内のクレデンシャル・シークレットの位置と種類を返す"""
     spans = []
     for pattern, label in _compiled_patterns:
-        # finditer は重なる一致を返さず、前の一致がキー名まで消費すると後ろの値が漏れる
-        match = pattern.search(text)
-        while match:
-            spans.append((match.start(), match.end(), label))
-            match = pattern.search(text, match.start() + 1)
+        spans.extend((match.start(), match.end(), label) for match in iter_matches(pattern, text))
+    for value, label in values.items():
+        start = text.find(value)
+        while start >= 0:
+            spans.append((start, start + len(value), label))
+            start = text.find(value, start + 1)
     return spans
 
 
-def redact_with_types(text: str) -> tuple[str, list[str]]:
+def redact_with_types(text: str, values: dict[str, str] | None = None) -> tuple[str, list[str]]:
     """検出した文字列を置き換え、検出した種類と一緒に返す。切り詰めると一致しなくなるので、切り詰める前の全文に使う"""
-    found = sorted(scan_secrets(text))
+    found = sorted(scan_secrets(text, values or {}))
     # 1 つずつ置き換えると、重なる別のパターンが一致しなくなって残りが出るので、範囲をまとめる
     spans = []
     for start, end, label in found:
@@ -76,8 +211,8 @@ def redact_with_types(text: str) -> tuple[str, list[str]]:
     return text, list(dict.fromkeys(label for _, _, label in found))
 
 
-def redact(text: str) -> str:
-    return redact_with_types(text)[0]
+def redact(text: str, values: dict[str, str] | None = None) -> str:
+    return redact_with_types(text, values)[0]
 
 
 def get_appdata_path() -> Path:
@@ -283,13 +418,14 @@ def collect_claude_code(cutoff_ms: int | None, project_filter: str | None) -> di
 
                             # cwdからプロジェクト名を取得
                             cwd = entry.get("cwd", "")
-                            proj_name = cwd or project_name_from_dir
+                            proj_name = cwd or dir_name
 
                             messages.append({
                                 "text": text,
                                 "timestamp": ts_display,
                                 "timestamp_ms": ts_ms or 0,
                                 "project": proj_name,
+                                **({} if cwd else {"cut": lambda name: name.rsplit("-", 1)[-1]}),
                             })
                             msg_count += 1
                             if msg_count >= 100:
@@ -345,7 +481,8 @@ def collect_copilot_chat(cutoff_ms: int | None, project_filter: str | None) -> d
                                         "text": text,
                                         "timestamp": ts_to_iso(file_mtime_ms),
                                         "timestamp_ms": file_mtime_ms,
-                                        "project": redact(vscdb_path.parent.name)[:12],
+                                        "project": vscdb_path.parent.name,
+                                        "cut": lambda name: name[:12],
                                     })
                 except (json.JSONDecodeError, AttributeError):
                     pass
@@ -405,7 +542,8 @@ def collect_cline(cutoff_ms: int | None) -> dict:
                             "text": text,
                             "timestamp": ts_to_iso(file_mtime_ms),
                             "timestamp_ms": file_mtime_ms,
-                            "project": redact(task_dir.name)[:12],
+                            "project": task_dir.name,
+                            "cut": lambda name: name[:12],
                         })
         except (json.JSONDecodeError, OSError):
             continue
@@ -462,7 +600,8 @@ def collect_roo_code(cutoff_ms: int | None) -> dict:
                             "text": text,
                             "timestamp": ts_to_iso(file_mtime_ms),
                             "timestamp_ms": file_mtime_ms,
-                            "project": redact(task_dir.name)[:12],
+                            "project": task_dir.name,
+                            "cut": lambda name: name[:12],
                         })
         except (json.JSONDecodeError, OSError):
             continue
@@ -542,7 +681,8 @@ def collect_antigravity(cutoff_ms: int | None) -> dict:
                         "text": text,
                         "timestamp": ts_to_iso(file_mtime_ms),
                         "timestamp_ms": file_mtime_ms,
-                        "project": redact(log_file.parent.parent.parent.name)[:12],
+                        "project": log_file.parent.parent.parent.name,
+                        "cut": lambda name: name[:12],
                     })
             except (OSError, UnicodeDecodeError):
                 continue
@@ -848,6 +988,9 @@ def main():
         collect_opencode(cutoff_ms, args.project),
     ]
 
+    # 値は、後のメッセージで見つかったものが前のメッセージに出てくることもあるので、先に全部集める
+    values = find_secret_values([m["text"] for s in sources for m in s["messages"]])
+
     # サマリー生成
     total_messages = sum(len(s["messages"]) for s in sources)
     detected = [s["tool"] for s in sources if s["status"] == "検出"]
@@ -857,7 +1000,7 @@ def main():
             "total_messages": total_messages,
             "detected_tools": detected,
             "filter_days": args.days,
-            "filter_project": redact(args.project) if args.project else None,
+            "filter_project": redact(args.project, values) if args.project else None,
             "collected_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         },
         "sources": sources,
@@ -867,9 +1010,11 @@ def main():
     secret_warnings = []
     for source in sources:
         for msg in source["messages"]:
-            redacted, types = redact_with_types(msg["text"])
-            # パスは "/" を含む秘密が分割されないように、伏せてから末尾の名前にする
-            msg["project"] = Path(redact(msg["project"])).name
+            redacted, types = redact_with_types(msg["text"], values)
+            # パスは "/" を含む秘密が分割されないように、伏せてから末尾の名前にする。
+            # ディレクトリ名も、値が途中で切れないように伏せてから切り詰める
+            cut = msg.pop("cut", str)
+            msg["project"] = cut(Path(redact(msg["project"], values)).name)
             for label in types:
                 secret_warnings.append({
                     "tool": source["tool"],
