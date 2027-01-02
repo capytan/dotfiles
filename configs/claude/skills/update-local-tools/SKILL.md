@@ -136,10 +136,12 @@ brew の tap の commit 日の取り方は `brew.md` にある。
 ```bash
 gh api 'repos/<o>/<r>/security-advisories?per_page=10' --jq '.[] | "\(.ghsa_id) \(.severity) \(.published_at) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.patched_versions)")|join(";"))"'
 gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghsa_id) \(.severity) \(.summary)"'
+gh api 'advisories?ecosystem=pip&affects=<name>&type=malware&per_page=10' --jq '.[] | "\(.ghsa_id) \(.severity) \(.summary)"'
 ```
 
 - 現在の版・候補の版がそれぞれ `vulnerable_version_range` に入るかを見る。現行版が影響を受けるなら修正版の例外ルールを適用する（homebrew/core の formula は経過時間で見送らないので要らない）
 - ecosystem は uv tool が `pip`、mise の npm backend が `npm`、Go で書かれた gh の拡張が `go`
+- `/advisories` は `type=malware` を付けないと悪意のあるパッケージを返さないので、両方を引く。候補版が該当すれば見送り
 - WebSearch で `<tool> <version> compromised OR malicious OR "supply chain"` を調べる。出典が 1 つしかない主張や、版の合わない記事は「未確認」として表の注記に書く。WebSearch が使えず調べられなければ要判断
 
 #### 2-3. 署名・checksum
@@ -183,9 +185,18 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 - 依存の追加（`Cargo.toml`、`pyproject.toml`、`package.json`、`go.mod` の新しい依存）
 - 難読化・base64（長い base64 文字列、`eval`、`exec(`、`\x` の羅列）
 
-- script は、変更ファイルの一覧と、workflow と `.goreleaser.yml` の差分のうち上の危険箇所に当たる行を出す
+- script は、変更ファイルの一覧と、workflow と `.goreleaser.yml` の差分のうち上の危険箇所に当たる行を出す。install/build スクリプト、依存の定義、`dist/` の patch は compare の全文にあるので読む
 - action、script の gh の拡張、zeno.zsh は repo のファイルがそのまま実行される。`check.sh` が全ファイルの patch を compare の全文に出すので、全部読む（手で回すときは `compare-risky.sh` の 4 番目の引数に `all`）
-- 変更ファイルが 300 件以上、patch が返らないファイルがある、候補が今の commit から進んだ commit でない、のどれかは `check.sh` が `差分=確認不可` にする。読めた範囲の結果を表に書き、判定は下の表に従う
+- `check.sh` は、次の条件を全部示せた候補だけを `差分=確認済み` にする。示せない候補は、読めた範囲の結果を表に書き、判定は下の表に従う
+
+| 対象 | 条件 |
+|---|---|
+| tag を版から引くもの（uv・mise 本体、mise のツール、gitleaks・Neovim・safe-chain、homebrew/core の formula） | 両方の tag がある。compare が取れる。変更ファイルが 1〜299 件。読むべきファイルの patch がそろう。候補が今の版から進んだ commit（compare の status が `ahead`） |
+| commit か Release の tag をそのまま比べるもの（action、gh の拡張、zeno.zsh） | 上から「両方の tag がある」を除いたもの |
+| homebrew/core の revision だけの更新 | tap で、今のバージョンと revision の `.rb` の commit に着く |
+| cask、第三者 tap の formula | tag を比べるものの条件、tap で今のバージョンと revision の commit に着く、url が `https://github.com/<確認した repo>/` の下 |
+| 第三者 tap の formula の revision だけの更新 | tap で今のバージョンと revision の commit に着く、url が同上 |
+| 新しく入る依存、cask の revision だけの更新 | 確認済みにしない |
 - ソース非公開（1password-cli、cursor など）や upstream の repo が分からないものは「コード確認不可」と書く
 - brew の revision だけの更新は `brew.md`、gh の拡張と zeno.zsh のコード確認はそれぞれ `gh-extension.md`・`zeno.md` の「手順 2-4」に従う
 
@@ -212,7 +223,7 @@ advisory か差分を確認できない（`advisory=確認不可`・`確認済�
 | 自分で入れていない homebrew/core の依存（dependents を含む） | ほかの条件が通れば更新可。依存も親も止めない。表の下に、名前、版、経過時間、確認できない理由を書く |
 | 上以外（自分で入れた formula、cask、第三者 tap の formula、uv tool、mise のツールなど） | 要判断。表の該当の列に「確認不可」と書く |
 
-`差分=確認不可` を「手で確認」にできるのは、`check.sh` が tag か repo を見つけられなかった候補で、正しい tag と repo を確かめて `compare-risky.sh` の出力を読めたときだけ。cask と第三者 tap の formula は、tap の差分も読めたときに限る。確認できたものは確認済みとして扱い、表のコード確認の列に「手で確認」と書く。
+`差分=確認不可` を「手で確認」にできるのは、`check.sh` が tag か repo を見つけられなかった候補で、正しい tag と repo を確かめて `compare-risky.sh` の出力を読み、`tip-status.sh <o>/<r> <cur_tag> <new_tag>` が `候補あり` のときだけ。cask と第三者 tap の formula は、tap の差分も読め、url が確認した repo の下にあるときに限る。確認できたものは確認済みとして扱い、表のコード確認の列に「手で確認」と書く。
 
 ### 手順 3: 表を示して承認を得る
 

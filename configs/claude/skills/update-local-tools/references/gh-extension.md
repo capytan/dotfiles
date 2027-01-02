@@ -36,7 +36,7 @@ done
 
 ## 手順 2-2: advisory
 
-SKILL.md の 2-2 の `security-advisories` を拡張の repo に向ける。Go で書かれた拡張は `gh api 'advisories?ecosystem=go&affects=github.com/<o>/<r>&per_page=10'` も見る。
+SKILL.md の 2-2 の `security-advisories` を拡張の repo に向ける。Go で書かれた拡張は `gh api 'advisories?ecosystem=go&affects=github.com/<o>/<r>&per_page=10'` と、その末尾に `&type=malware` を足したものも見る。
 
 ## 手順 2-3: 署名・checksum
 

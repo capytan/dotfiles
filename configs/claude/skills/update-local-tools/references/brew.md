@@ -52,5 +52,5 @@ gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' 
 
 ## 手順 2-4: revision だけの更新と新しく入る依存
 
-- brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る。`check.sh` は、入っているバージョンか revision を入れた commit（revision 0 なら `url` を今のバージョンに変えた commit、N なら `revision N` を足した commit）までの patch を `check.md` に出す。10 件で着かなければ「コード確認不可」
+- brew の revision だけの更新（`2.1.1` → `2.1.1_1`）は upstream のコードが同じなので、tap の formula の差分だけを見る。`check.sh` は、入っているバージョンか revision を入れた commit（revision 0 なら `url` を今のバージョンに変えた commit、N なら `revision N` を足した commit）までの patch を `check.md` に出す。その commit の時点の `.rb` のバージョンと revision が今のものと違えば先に進み、10 件で着かなければ「コード確認不可」
 - 新しく入る依存は比べる版が無いので、advisory、報道、署名と tap の formula の直近の commit を見て「コード確認不可」と書く

@@ -23,7 +23,7 @@ dotfiles には、mise も brew も上げないバージョンがある。`colle
 
 - action は、`collect.sh` が記録した `今の SHA` と `候補の SHA` を比べる。どのファイルを実行するかは action ごとに違うので、compare の全文にある全ファイルの patch を読む
 - `差し替えの疑い`（asset の `updated_at` が `published_at` より後）か、`uploader` が前の版と違うときは要判断
-- `付け替えの疑い`（候補の tag の commit が Release の公開より後）は、止めて報告する
+- `付け替えの疑い`（候補の tag の commit が Release の公開より後）も要判断
 
 ## 手順 4: worktree のファイルを書き換える
 

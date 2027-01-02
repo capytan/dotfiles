@@ -178,16 +178,19 @@ collect_brew() {
     elif grep -qxF "$name" "$d/onreq.txt"; then kind=brew-formula
     else kind=brew-dep; fi
     # info の版は revision（_1）を含まないので、cur と候補の版は outdated の値を使う。
-    local entry
-    entry=$(jq -c --arg n "$name" --arg s "${name##*/}" 'first((.formulae + .casks)[] | select(.name==$n or .name==$s))' "$d/outdated.json")
+    # 同じ名前の formula と cask があるので、outdated も種類の側だけを引く。deps.tsv は formula の分しか無い。
+    local entry list=formulae
+    [ -z "$sha" ] || list=casks
+    entry=$(jq -c --arg n "$name" --arg s "${name##*/}" --arg list "$list" 'first(.[$list][] | select(.name==$n or .name==$s))' "$d/outdated.json")
     ver=$(jq -r '.current_version // empty' <<< "$entry")
     # 複数のバージョンが入っていると tag を引けないので、dry-run が上げる元として出したもの、無ければ一番新しいものにする。
-    cur=$(awk -F'\t' -v n="$name" '$2==n && $3!="-"{print $3; exit}' "$d/deps.tsv")
+    cur=""
+    [ -n "$sha" ] || cur=$(awk -F'\t' -v n="$name" '$2==n && $3!="-"{print $3; exit}' "$d/deps.tsv")
     [ -n "$cur" ] || cur=$(jq -r '.installed_versions[]?' <<< "$entry" | sort -V | tail -1)
     up=$(printf '%s\n%s\n' "$url" "$home" | sed -nE 's#.*github\.com/([^/]+/[^/#?]+).*#\1#p' | sed -E 's/\.git$//' | head -1)
     marks=""
     [ "$tap" = homebrew/core ] || [ "$kind" = brew-cask ] || marks="第三者 tap"
-    if [ -z "$ver" ]; then
+    if [ -z "$ver" ] && [ -z "$sha" ]; then
       ver=$(awk -F'\t' -v n="$name" '$2==n && $3=="-"{print $4; exit}' "$d/deps.tsv")
       marks="${marks:+$marks;}新しく入る"
     fi
