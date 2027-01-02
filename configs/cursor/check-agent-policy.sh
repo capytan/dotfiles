@@ -16,13 +16,15 @@ check "$sandbox" . "not valid JSON"
 check "$permissions" . "not valid JSON"
 check "$sandbox" '.networkPolicy.default == "deny" and .readBoundary == "workspace"' \
   "networkPolicy.default must be deny and readBoundary workspace"
+# type が insecure_none だと sandbox が丸ごと無効になる
+check "$sandbox" '.type == "workspace_readwrite" and keys == ["networkPolicy", "readBoundary", "type"]' \
+  "type must be workspace_readwrite, with no keys besides networkPolicy and readBoundary"
 # ワイルドカードや CIDR は 1 行でホストを束ねて許すので、ホスト名を 1 つずつ書かせる
-check "$sandbox" 'all(.networkPolicy.allow[]; test("^([a-z0-9-]+\\.)+[a-z][a-z0-9-]*$"))' \
+check "$sandbox" 'all(.networkPolicy.allow[]; test("^([a-z0-9-]+\\.)+[a-z][a-z0-9-]*\\z"))' \
   "networkPolicy.allow entries must be exact hostnames"
 # キーを置くと UI の allowlist を置き換えるので、mcpAllowlist と autoRun は意図して足すまで置かない
 check "$permissions" 'keys == ["terminalAllowlist"]' "only terminalAllowlist is expected"
-# 照合は prefix 一致なので、"git" や "git -c" の行は git push まで通す。
-# 2 語目からは英字で始まる subcommand だけにし、option と shell の記号を落とす
-check "$permissions" 'all(.terminalAllowlist[]; test("^[A-Za-z0-9._-]+( [a-z][a-z0-9-]*)+$"))' \
-  "terminalAllowlist entries must be a command followed by subcommands only"
+# 行が読み取りだけかは行の形から判定できないので、空で固定する。照合は prefix 一致で、
+# "gh pr" の行は gh pr merge まで通す。行を足すときはここの期待値も変える
+check "$permissions" '.terminalAllowlist == []' "terminalAllowlist must be empty"
 exit "$fail"
