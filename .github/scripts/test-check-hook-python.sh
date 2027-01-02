@@ -3,8 +3,13 @@
 set -uo pipefail
 
 check="$(cd "$(dirname "$0")" && pwd)/check-hook-python.sh"
-# git hook などから呼ばれても、呼び出し元の repo を操作しない
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# git hook などから呼ばれても呼び出し元の repo を操作せず、利用者の git の設定も読まない
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+export GIT_CONFIG_GLOBAL=/dev/null
+utf8=$(locale -a | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
+utf8=${utf8:-C}
+echo "UTF-8 の場面の locale: $utf8"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-hook-test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp" || exit 1
@@ -44,6 +49,15 @@ rm "$hooks/x.sh"
 echo "python3 -c 'import json'" >"$hooks/a:b.sh"
 expect 1 'ファイル名に :'
 rm "$hooks/a:b.sh"
+
+printf ': \377; python3 -c "import json"\n' >"$hooks/x.sh"
+LC_ALL=$utf8 expect 1 '不正な UTF-8 のある行'
+rm "$hooks/x.sh"
+
+echo "python3 -c 'import json'" >tool.sh
+ln -s ../../../tool.sh "$hooks/x.sh"
+expect 1 'symlink の hook'
+rm "$hooks/x.sh" tool.sh
 
 settings "$herdr" 'python3 -c "import json"'
 expect 1 'settings.json の command'

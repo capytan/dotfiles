@@ -3,6 +3,8 @@
 # / への移動と、python の語が無い起動（変数に入れた "$PY" など）と、./python3 -I のようなプロジェクトの中の python は検査しない。
 # 使い方: repo の root で bash .github/scripts/check-hook-python.sh
 set -euo pipefail
+# UTF-8 の locale では、不正なバイトより後ろが照合に一致しない
+export LC_ALL=C
 
 # herdr-agent-state.sh は herdr が生成するので編集せず、下で呼び出し側の cd / と PYTHONPATH= を確かめる
 paths=(configs/claude/hooks ':!configs/claude/hooks/test-*' ':!configs/claude/hooks/herdr-agent-state.sh')
@@ -12,6 +14,9 @@ files=$(git ls-files -- "${paths[@]}")
 [ -n "$files" ] || { echo "検査する hook が無い" >&2; exit 1; }
 # 下の照合は path に : が無い前提
 case $files in *:*) echo "hook のファイル名に : を使わない" >&2; exit 1 ;; esac
+# git grep は symlink の先を読まない
+modes=$(git ls-files -s -- "${paths[@]}")
+case $'\n'$modes in *$'\n120000 '*) echo "hook に symlink を置かない" >&2; exit 1 ;; esac
 
 # git grep の 1 は一致なし
 rc=0
