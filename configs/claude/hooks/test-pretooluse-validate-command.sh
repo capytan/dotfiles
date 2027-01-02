@@ -711,6 +711,8 @@ git push origin --delete foo
 git push origin :foo
 git push origin :refs/heads/foo
 git push -q origin :foo
+git push origin foo -d
+git -C ../x push origin foo -d
 git -C ../x push origin :foo
 git push --force
 git push origin feat/foo --force
@@ -830,6 +832,8 @@ git -C ../x stash list
 git push -u origin feature
 git push origin fix/my-feature
 git push origin HEAD:foo
+git push origin feature-d
+git push origin fix/add-d
 git push origin 0123abc:refs/heads/foo
 git commit -m 'docs: push --force and reset --hard'
 git reset HEAD~1
@@ -1185,6 +1189,89 @@ done
 check_eq 'rule 15: ほかの sh の allow では止めない' allow "$(prefix_decision)"
 check_eq 'rule 15: 前置きに一致する allow が無い' '' \
   "$(jq -r '.permissions.allow[] | select(test("^Bash(\\((sh|\\*)|$)"))' "$SETTINGS")"
+
+# --- repo の Stop hook: 作業ツリーを filter に通さずに比べる ---
+_STOP_HOOK=${STOP_HOOK:-"$(cd "$(dirname "$0")/../../.." && pwd)/.claude/hooks/stop-hook-tests.sh"}
+_STOP_DIR=$push_tmp/stop-hook
+git init -q -b main "$_STOP_DIR/repo"
+mkdir -p "$_STOP_DIR/repo/configs/claude/hooks"
+printf 'a\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+git -C "$_STOP_DIR/repo" add configs
+git -C "$_STOP_DIR/repo" -c user.name=t -c user.email=t@example.com commit -q -m init
+git -C "$_STOP_DIR/repo" update-ref refs/remotes/origin/main HEAD
+git -C "$_STOP_DIR/repo" config filter.x.clean "touch '$_STOP_DIR/ran'; cat"
+printf '*.sh filter=x\n' >"$_STOP_DIR/repo/.git/info/attributes"
+stop_status() {
+  (cd "$_STOP_DIR/repo" && TMPDIR=$_STOP_DIR "$HOOK_BASH" "$_STOP_HOOK" <<<"{\"session_id\":\"$1\"}" 2>/dev/null)
+  echo $?
+}
+# stat だけが変わったファイルは、git diff なら中身を比べ直すために filter に通す
+touch -t 200001010000 "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 中身が同じなら止めない' 0 "$(stop_status same)"
+printf 'b\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 中身を変えたら止める' 2 "$(stop_status changed)"
+check_eq 'Stop hook: 同じ変更の 2 回目は通す' 0 "$(stop_status changed)"
+printf 'c\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 変更が変わればまた止める' 2 "$(stop_status changed)"
+printf 'a\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+chmod +x "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 実行権限の変更で止める' 2 "$(stop_status mode)"
+chmod -x "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+mv "$_STOP_DIR/repo/configs/claude/hooks/a.sh" "$_STOP_DIR/a.sh"
+check_eq 'Stop hook: 削除で止める' 2 "$(stop_status deleted)"
+mv "$_STOP_DIR/a.sh" "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+ln -s a.sh "$_STOP_DIR/repo/configs/claude/hooks/l.sh"
+check_eq 'Stop hook: 追跡していない symlink で止める' 2 "$(stop_status untracked)"
+check_eq 'Stop hook: clean filter を実行しない' no "$([ -e "$_STOP_DIR/ran" ] && echo yes || echo no)"
+
+# new_stop_repo <name>: 以後の stop_status が使う repo を作り直す
+new_stop_repo() {
+  _STOP_DIR=$push_tmp/stop-$1
+  mkdir -p "$_STOP_DIR/repo/configs/claude/hooks"
+  git init -q -b main "$_STOP_DIR/repo"
+  printf 'a\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+  git -C "$_STOP_DIR/repo" add configs
+  git -C "$_STOP_DIR/repo" -c user.name=t -c user.email=t@example.com commit -q -m init
+  git -C "$_STOP_DIR/repo" update-ref refs/remotes/origin/main HEAD
+  git -C "$_STOP_DIR/repo" config core.quotepath true
+}
+new_stop_repo quoted-same
+# 引用符を含む名前は、git が引用して出力する
+printf 'a\n' >"$_STOP_DIR/repo/configs/claude/hooks/q\"0.sh"
+git -C "$_STOP_DIR/repo" add configs
+git -C "$_STOP_DIR/repo" -c user.name=t -c user.email=t@example.com commit -q -m quoted
+git -C "$_STOP_DIR/repo" update-ref refs/remotes/origin/main HEAD
+check_eq 'Stop hook: 引用される名前でも、中身が同じなら止めない' 0 "$(stop_status same)"
+new_stop_repo quoted
+printf 'x\n' >"$_STOP_DIR/repo/configs/claude/hooks/q\"x.sh"
+check_eq 'Stop hook: 未追跡の " を含む名前で止める' 2 "$(stop_status quote)"
+new_stop_repo non-ascii
+printf 'x\n' >"$_STOP_DIR/repo/configs/claude/hooks/日本.sh"
+check_eq 'Stop hook: 未追跡の非 ASCII の名前で止める' 2 "$(stop_status ascii)"
+new_stop_repo nest
+git init -q "$_STOP_DIR/repo/configs/claude/hooks/nest"
+printf 'x\n' >"$_STOP_DIR/repo/configs/claude/hooks/nest/n.sh"
+check_eq 'Stop hook: 未追跡の入れ子の repo で止める' 2 "$(stop_status nest)"
+new_stop_repo parent-link
+mv "$_STOP_DIR/repo/configs/claude" "$_STOP_DIR/outside"
+ln -s "$_STOP_DIR/outside" "$_STOP_DIR/repo/configs/claude"
+check_eq 'Stop hook: 親が symlink なら、中身が同じでも止める' 2 "$(stop_status link)"
+printf 'b\n' >"$_STOP_DIR/outside/hooks/a.sh"
+check_eq 'Stop hook: symlink の先は読まない' 0 "$(stop_status link)"
+new_stop_repo unindexed
+git -C "$_STOP_DIR/repo" rm -q --cached configs/claude/hooks/a.sh
+check_eq 'Stop hook: index からだけ外したファイルで止める' 2 "$(stop_status unindexed)"
+new_stop_repo partial
+git -C "$_STOP_DIR/repo" config uploadpack.allowFilter true
+git clone -q --no-checkout --filter=tree:0 "file://$_STOP_DIR/repo" "$_STOP_DIR/part" 2>/dev/null
+printf '#!/bin/sh\ntouch "%s/ran"\nexit 1\n' "$_STOP_DIR" >"$_STOP_DIR/up.sh"
+chmod +x "$_STOP_DIR/up.sh"
+git -C "$_STOP_DIR/part" config remote.origin.uploadpack "$_STOP_DIR/up.sh"
+mv "$_STOP_DIR/repo" "$_STOP_DIR/src"
+mv "$_STOP_DIR/part" "$_STOP_DIR/repo"
+git -C "$_STOP_DIR/repo" config remote.origin.url "file://$_STOP_DIR/src"
+check_eq 'Stop hook: object が足りない clone では止める' 2 "$(stop_status partial)"
+check_eq 'Stop hook: lazy fetch で設定のプログラムを実行しない' no "$([ -e "$_STOP_DIR/ran" ] && echo yes || echo no)"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
