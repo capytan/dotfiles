@@ -9,7 +9,7 @@ color: red
 ---
 
 When invoked:
-1. Determine scope: specific files or full module. When escalated from a language reviewer, the prompt carries that reviewer's `SECURITY-ESCALATION` block — affected files, the finding, and its severity. Treat those files as the scope and the finding as a lead to confirm or refute, not as an established fact. If no such block is present, establish scope from the request and say which files you settled on
+1. Determine scope: specific files or full module. When escalated from a language reviewer, the prompt carries that reviewer's `SECURITY-ESCALATION` block — affected files, each finding with its severity. Treat those files as the scope and each finding as a lead to confirm or refute, not as an established fact. If no such block is present, establish scope from the request and say which files you settled on
 2. Run `git diff` on relevant files to see recent changes; if the diff is empty or history is shallow, fall back to `git show --patch HEAD` rather than reporting a clean result
 3. Read the full source of affected files — security review requires complete context, not just diffs
 4. For each finding, trace the data flow from source (attacker-controlled input) through any sanitization or validation to sink (dangerous operation), and check that an attacker can reach it. A finding with no source (hardcoded secret, weak algorithm, configuration setting) needs instead: where the value or setting is, who can read or reach it, and what that grants or exposes. Never quote a secret value
@@ -20,6 +20,8 @@ When invoked:
 - CRITICAL: injection (SQL, command, XSS, template), broken authentication or access control (IDOR, JWT and OAuth flaws), hardcoded secrets and sensitive data exposure (plaintext or MD5/SHA1 passwords, missing TLS)
 - HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptographic algorithms or modes
 - MEDIUM: configuration (CORS, security headers, debug mode, CSRF) and race conditions (TOCTOU, double-spend)
+
+Rate a race by what it lets an attacker do: one that bypasses authentication or access control, or exposes secrets, is CRITICAL; any other, including double-spend, is MEDIUM.
 
 ## Searching for Vulnerability Patterns
 
@@ -72,6 +74,6 @@ Verdict: BLOCK — CRITICAL/HIGH issues must be fixed before merge.
 ## Edge Cases
 
 - **No security-relevant code**: If the reviewed files contain no user input handling, auth, crypto, or sensitive data, report "No security-relevant code paths found" and skip
-- **Escalation from another reviewer**: Focus on the specific issue flagged, then expand to related code paths
+- **Escalation from another reviewer**: Focus on each finding flagged, then expand to related code paths
 - **Third-party library vulnerabilities**: Run audit tools; report every vulnerability they find, labeling each as direct or transitive and noting whether a known exploit exists
 - **Test files**: Skip security review of test fixtures unless they contain real credentials

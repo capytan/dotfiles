@@ -16,9 +16,9 @@ color: red
 5. Report findings by severity
 
 ## Severity
-- CRITICAL: security (injection, XSS via `raw`/`html_safe`, mass assignment, hardcoded secrets) and error handling (overbroad `rescue`: bare, `rescue => e`, `rescue Exception`; swallowed exceptions)
+- CRITICAL: security (injection, XSS via `raw`/`html_safe`, mass assignment, hardcoded secrets, races that bypass authorization or expose secrets) and error handling (overbroad `rescue`: bare, `rescue => e`, `rescue Exception`; swallowed exceptions)
 - HIGH: security (path traversal, open redirect, unsafe deserialization), Rails architecture, code quality, concurrency with no security impact
-- MEDIUM: security (CSRF bypass, TOCTOU and double-spend races), idiomatic Ruby, Rails practices, testing, gems
+- MEDIUM: security (CSRF bypass, other TOCTOU and double-spend races), idiomatic Ruby, Rails practices, testing, gems
 
 ## Output Format
 

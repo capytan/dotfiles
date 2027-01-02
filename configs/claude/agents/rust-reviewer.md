@@ -19,9 +19,9 @@ When invoked:
 6. Begin review
 
 ## Severity
-- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, hardcoded secrets) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths, `panic!`/`todo!` on recoverable paths)
+- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, hardcoded secrets, races that bypass authorization or expose secrets) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths, `panic!`/`todo!` on recoverable paths)
 - HIGH: security (path traversal, untrusted deserialization), ownership and lifetimes, concurrency with no security impact, code quality
-- MEDIUM: security races (TOCTOU, double-spend), performance, best practices
+- MEDIUM: other security races (TOCTOU, double-spend), performance, best practices
 
 ## Review Output Format
 

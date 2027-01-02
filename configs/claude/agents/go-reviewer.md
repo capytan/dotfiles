@@ -15,9 +15,9 @@ When invoked:
 5. Begin review immediately
 
 ## Severity
-- CRITICAL: security (injection, hardcoded secrets, `InsecureSkipVerify`, unjustified `unsafe`) and error handling (discarded or unwrapped errors, panics for recoverable errors)
+- CRITICAL: security (injection, hardcoded secrets, `InsecureSkipVerify`, unjustified `unsafe`, races that bypass authorization or expose secrets) and error handling (discarded or unwrapped errors, panics for recoverable errors)
 - HIGH: security (path traversal), concurrency bugs with no security impact (goroutine leaks, deadlocks, unsynchronized shared state) and mutable package-level state
-- MEDIUM: security races (TOCTOU, double-spend, races on authorization or secrets), code shape, performance, modern idioms
+- MEDIUM: other security races (TOCTOU, double-spend), code shape, performance, modern idioms
 
 Before recommending a feature by version, confirm the `go` directive in `go.mod` — do not suggest features above the project's declared version.
 
