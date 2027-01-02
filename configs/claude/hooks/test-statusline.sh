@@ -9,8 +9,10 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/statusline-test.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/mise/shims"
-printf '#!/bin/sh\ntouch "%s"\necho fake\n' "$TMP/shim-called" >"$TMP/mise/shims/jq"
-chmod +x "$TMP/mise/shims/jq"
+for name in jq awk sed cat dirname; do
+  printf '#!/bin/sh\ntouch "%s"\necho fake\n' "$TMP/shim-called" >"$TMP/mise/shims/$name"
+  chmod +x "$TMP/mise/shims/$name"
+done
 
 INPUT='{"model":{"display_name":"claude-sonnet-4-6"},"context_window":{"used_percentage":40},"cost":{"total_cost_usd":0.12,"total_duration_ms":180000}}'
 
@@ -36,6 +38,13 @@ mkdir "$TMP/nojq" "$TMP/nojq/hooks"
 cp "$HOOKS_DIR/../statusline.sh" "$TMP/nojq/"
 echo 'JQ_BIN=' >"$TMP/nojq/hooks/lib-hook-common.sh"
 check '[Claude] (jq not found)' "$TMP/nojq/statusline.sh"
+
+# lib が読めないときは、環境の JQ_BIN も使わない
+mkdir "$TMP/nolib"
+cp "$HOOKS_DIR/../statusline.sh" "$TMP/nolib/"
+export JQ_BIN="$TMP/mise/shims/jq"
+check '[Claude] (jq not found)' "$TMP/nolib/statusline.sh" 2>/dev/null
+unset JQ_BIN
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

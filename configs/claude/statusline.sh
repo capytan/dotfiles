@@ -19,7 +19,12 @@ TEXT='\033[38;2;205;214;244m'    # #cdd6f4
 DIM='\033[38;2;127;132;156m'     # #7f849c
 RESET='\033[0m'
 
-# PATH の jq は mise の shim だと開いたプロジェクトの mise.toml が選んだ版になるので、hook と同じ探し方を使う
+# PATH の前のほうにある mise の shim や cwd の同名のプログラムを実行しないよう、システムのコマンドを先に探す
+PATH="/usr/bin:/bin:$PATH"
+
+# /usr/bin/jq が無い環境でも shim を使わないよう、hook と同じ探し方にする。
+# lib を読めないときに環境の JQ_BIN で先へ進まないよう、空にしてから読む
+JQ_BIN=
 . "$(dirname "$0")/hooks/lib-hook-common.sh"
 if [ -z "${JQ_BIN-}" ]; then
     echo "[Claude] (jq not found)"
