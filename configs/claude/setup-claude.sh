@@ -2,7 +2,7 @@
 
 # Claude Code の初期セットアップスクリプト（skills, agents, hooks, settings）
 
-set -e  # エラーが発生したら即座に終了
+set -euo pipefail
 
 # 色付き出力用の変数
 GREEN='\033[0;32m'
@@ -30,7 +30,8 @@ create_symlink() {
     local TARGET_PATH=$2
     local LINK_NAME=$3
 
-    if [ -e "$LINK_PATH" ]; then
+    # -e はリンク先の無い symlink で偽になるので -L も見る
+    if [ -L "$LINK_PATH" ] || [ -e "$LINK_PATH" ]; then
         if [ -L "$LINK_PATH" ]; then
             # シンボリックリンクの場合
             CURRENT_TARGET=$(readlink "$LINK_PATH")
