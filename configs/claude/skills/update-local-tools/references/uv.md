@@ -62,3 +62,5 @@ command uv python find <PYVER> --managed-python     # 今 <PYVER> で選ばれ�
 - `find` が安定版を返すなら、前準備は要らない
 - mise の Python を参照したままの tool には `uv tool upgrade` を使わず、`--reinstall` で入れ直す（環境を作り直して参照先を切り替えるため）
 - `--exclude-newer "7 days"` は推移依存にも効く。推移依存の個別確認はしない
+- 印 `== 固定`（receipt の指定が `==`）の tool は、`uv tool upgrade` が `Nothing to upgrade` で終わる。下限を候補のバージョンにした範囲で `uv tool install` すると、上がって指定も範囲に変わる。メジャー跨ぎを選んだときは上限を付けない
+- receipt の index が uv の設定（`uv.toml`）の index と同じなら `--default-index` を付けない。付けると receipt に同じ index が 2 つ残る

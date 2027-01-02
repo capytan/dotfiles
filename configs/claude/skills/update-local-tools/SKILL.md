@@ -8,13 +8,13 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 
 ## 守ること
 
-- 公開から 168 時間未満の版は、homebrew/core の formula と修正版の例外（版の上げ方のルールの表）を除き見送る（以下「7 日ルール」）
+- 公開から 168 時間未満の版は、brew の formula・cask と修正版の例外を除き見送る（以下「7 日ルール」。brew の扱いは版の上げ方のルールの表）
 - 記録は会話に表を出すだけで、ファイルには残さない
 - 特定ツール 1 つだけの更新を頼まれた場合も手順は同じ。対象をそのツールに絞って回す
 - 手順 1〜3 は読み取りだけ。承認の前に更新系コマンド（`uv self update`、`uv tool install/upgrade`、`mise self-update`、`mise use`、`mise upgrade`、`brew upgrade`、`gh extension install/upgrade`、拡張のディレクトリの `mv`、zeno.zsh の `git checkout`）を実行しない
 - 承認の範囲を広げない。承認後に版が変わった（`brew update` をやり直した等）ら表を作り直す
 - 落とした成果物は検証だけに使い、実行しない
-- `~/dotfiles` の本体のブランチを切り替えず（main のまま）、本体で commit しない。mise config と `install.sh` の変更は、origin/main から切った worktree のブランチに commit し、PR にする。merge はしない
+- `~/dotfiles` の本体のブランチを切り替えず（main のまま）、本体で commit しない。mise config、`install.sh`、固定したバージョン（`pins.md`）の変更は、origin/main から切った worktree のブランチに commit し、PR にする。merge はしない
 
 ## 前提（この環境の事実）
 
@@ -23,7 +23,7 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 | sandbox | sandbox はネットワークと `~/.config/gh` を止めるので、収集と確認のコマンドは sandbox の外で動かす必要がある。そこで settings の excludedCommands と allow に `bash ~/.claude/skills/update-local-tools/scripts/collect.sh` と `check.sh`（引数つきも）を入れ、auto mode の判定なしで外で動くようにしてある。`brew-collect.sh` も外で動くが、`brew update` が Homebrew の状態を変えるので allow に入れず、auto mode の判定に回す。sandbox の中と外で `$TMPDIR` が違う（中は `/tmp/claude-*`、外は `/var/folders/...`） | 手順 1・2 は script 3 本を、書いたとおりの文字列で 1 本ずつ単独で呼ぶ。`"${SKILL_DIR}"` などの変数、`cd`、`;`・`&&`・`|`、前に付けた変数の代入があると allow に当たらず auto mode の判定に回る。excludedCommands にも当たらず sandbox の中で走ると、script は「gh の認証が読めないので止める」と出して止まるので、付けたものを外して呼び直す。script は settings の deny で Edit・Write できないようにしてある（承認なしで外で走るため）。直すときは dotfiles の worktree で直して PR にする。script の出力（`$OUT` = 外の `$TMPDIR/local-tools/`）は script が表示するパスを Read で読む |
 | uv | `uv` は safe-chain のシェル関数（`wrapSafeChainCommand`）で包まれている。本体は `~/.local/bin/uv` | 更新系（`uv tool install` など）は `uv` で呼び、safe-chain を通す。`command -v safe-chain` が空なら更新系を止めて報告する。読み取りは `command uv` でよい |
 | mise のインストール経路 | 今は `~/.local/bin/mise`（standalone）。brew 経由だと `mise self-update` は使えない | 手順 1 で経路を判定して分岐する |
-| mise の検証設定 | aqua の cosign/slsa/github_attestations/minisign、github の attestations/slsa、`node.verify` が有効 | mise ツールの署名は mise がインストール時に検証する。表には「mise が検証」と書く |
+| mise の検証設定 | aqua の cosign/slsa/github_attestations/minisign、github の attestations/slsa、`node.verify` が有効 | 署名の定義があるツールは mise がインストール時に検証する。checksum の定義しか無いツールもあるので、`check.sh` が `mise tool <name> --json` の `security` で分ける |
 | mise config | `~/.config/mise/config.toml` は `~/dotfiles/configs/mise/config.toml` への symlink。全ツールを完全な版で固定している | `mise outdated` は `--bump` を付けないと何も出ない |
 | global の config の差し替え | `MISE_GLOBAL_CONFIG_FILE` は global の config を 1 つのファイルに置き換え、`mise use -g` はそのファイルに書く。ただし `$HOME` の下を cwd にすると、`~/.config/mise/config.toml` は project の config として読まれ、global より強い（mise の doc「Configuration」） | `mise use -g` は cwd を `/` にし、`MISE_GLOBAL_CONFIG_FILE` を worktree の config に向けて呼び、その変更を PR にする。ツールはその場で入るが、本体の config は古い版のままなので、新しい版が効くのは merge のあとに本体を pull してから |
 | uv tool の Python | mise の Python（例 `~/.local/share/mise/installs/python/3.13.3`）で入れた uv tool は、その Python が消えると "environment not found" で壊れる | uv tool は `--managed-python --python <PYVER>`（手順 1 で決める minor）を付けて uv が管理する安定版の Python で入れ、mise の Python から切り離す。参照先は `$(uv tool dir)/X/pyvenv.cfg` の `home` で分かる |
@@ -34,19 +34,20 @@ allowed-tools: Bash, Read, WebSearch, WebFetch, AskUserQuestion
 
 | 対象 | ルール |
 |---|---|
-| 見送り日数 | 公開時刻から今までの経過を時間単位で計算し、168 時間（7 日）未満の版は候補にしない（homebrew/core の formula を除く）。168 時間以上の版のうち最新を候補にする。日付の差で数えない（10-13 15:38Z 公開の版は 10-20 02:50Z の時点で 155 時間なので見送り） |
-| 修正版の例外 | homebrew/core の formula 以外で、現行版に advisory があり、修正版が 168 時間未満なら、候補に残して表で目立たせ（印 `要判断`）、承認時に個別に決める |
+| 見送り日数 | 公開時刻から今までの経過を時間単位で計算し、brew の formula・cask を除き、168 時間（7 日）未満の版は候補にしない。168 時間以上の版のうち最新を候補にする。日付の差で数えない（10-13 15:38Z 公開の版は 10-20 02:50Z の時点で 155 時間なので見送り） |
+| 修正版の例外 | brew 以外で、現行版に advisory があり、修正版が 168 時間未満なら、候補に残して表で目立たせ（印 `要判断`）、承認時に個別に決める |
 | homebrew/core の formula | 168 時間未満だけを理由に見送らない。巻き込み依存も同じ。brew は最新版しか入れられないので、見送ると更新の多い formula と依存が上がらないままになる。homebrew/core は review を通ってから bottle が作られ、attestation で検証される。代わりに advisory、報道、署名・attestation、差分の確認を必ず通し、表に経過時間を残す。homebrew/core かは `brew info --json=v2 <name>` の `.tap` で見る |
 | mise | メジャー内に留める。python・ruby は minor もメジャー扱いで patch のみ。0.x 系は先頭番号（`0`）だけをメジャーと見なし、minor も上げる |
 | mise の例外: gcloud | 版ごとにメジャー番号が上がる（`588.0.0` → `589.0.0`）ので、メジャー内のルールを外して最新まで上げる。7 日ルールと侵害確認はほかと同じにかける |
 | brew・uv tool・gh の拡張 | メジャー跨ぎは表で印（`メジャー跨ぎ`）を付け、既定は除外。承認時に選べるようにする。0.x の扱いは mise と同じ |
 | 候補の条件 | 候補は現在の版より新しいこと。7 日ルールで選んだ版が現在以下なら「候補なし」 |
-| cask・第三者 tap の formula | brew は最新版しか入れられない。最新が 168 時間未満なら古い版に下げる手段はないので見送る（修正版の例外を除く） |
+| cask・第三者 tap の formula | brew は最新版しか入れられない。168 時間未満でも見送らず、手順 2 を全部通して要判断にし、結果を表に出して 1 件ずつ承認を取る |
+| 固定したバージョン | mise と同じくメジャー内で、7 日ルールをかける |
 | zeno.zsh | 公開時刻は GitHub の repository activity API（`GET /repos/{o}/{r}/activity`）の `timestamp`。main に push・PR の merge が届いた、GitHub 側の時刻で、作者が書き換えられる commit の日時は使わない。候補は 168 時間前の時点の main の先頭（その時刻以前で最新の activity の `after`）。168 時間前以前の activity が取れなければ公開時刻不明として見送る（update-nvim-plugins の「版の上げ方のルール」と同じ） |
 
 ## Execution Process
 
-手順 1 と 2 の機械的に取れる部分は script 3 本（`collect.sh`、`brew-collect.sh`、`check.sh`）にまとめてある。呼び方は前提の表の sandbox の行に従う。ツールの種類ごとの事実と、印の意味、script が失敗したときに手で回すコマンドは `${CLAUDE_SKILL_DIR}/references/` の `uv.md`・`mise.md`・`brew.md`・`gh-extension.md`・`zeno.md` にある。script の出力に印や失敗が出た種類のファイルだけを Read する。references に書いた小さな script（`gh-releases.sh` など）は `bash "${SKILL_DIR:?}/scripts/<名前>.sh"` で呼ぶ。`SKILL_DIR` は `${CLAUDE_SKILL_DIR}`（references の中では展開されないので、ここに書かれた値を使う）で、使うブロックの先頭で定義し直す。
+手順 1 と 2 の機械的に取れる部分は script 3 本（`collect.sh`、`brew-collect.sh`、`check.sh`）にまとめてある。呼び方は前提の表の sandbox の行に従う。ツールの種類ごとの事実と、印の意味、script が失敗したときに手で回すコマンドは `${CLAUDE_SKILL_DIR}/references/` の `uv.md`・`mise.md`・`brew.md`・`gh-extension.md`・`zeno.md`・`pins.md` にある。script の出力に印や失敗が出た種類のファイルだけを Read する。references に書いた小さな script（`gh-releases.sh`、`tip-status.sh` など）は `bash "${SKILL_DIR:?}/scripts/<名前>.sh"` で呼ぶ。`SKILL_DIR` は `${CLAUDE_SKILL_DIR}`（references の中では展開されないので、ここに書かれた値を使う）で、使うブロックの先頭で定義し直す。
 
 dotfiles への `git` は 2 か所に向く。本体（`~/dotfiles`。`~/.config/mise/config.toml` は symlink でここの config を指す）は `git -C ~/dotfiles`、手順 4 で作る worktree は `git -C "$WT"` と書いている。本体では fetch・status・pull・`worktree add` など読み取りと main の更新だけを行い、ブランチの切り替えと commit は worktree で行う。始める前に次で cwd を確かめ、`DOTFILES` なら `git -C ~/dotfiles` の `-C ~/dotfiles` を外す（cwd と同じ repo に `-C` を付けない、グローバルの CLAUDE.md の決まり）。シェルの変数は Bash の呼び出しをまたいで残らない。`br`・`WT` は手順 4 で `$TMPDIR/local-tools-state.sh` に書き、使うブロックの先頭で `. "$TMPDIR/local-tools-state.sh"; : "${WT:?}"` と読み込む（`br` は時刻から作るので計算し直すと別の名前になり、`WT` が空だと `git -C ""` が cwd の repo に向く）。
 
@@ -81,7 +82,7 @@ bash ~/.claude/skills/update-local-tools/scripts/collect.sh
 
 - `collect.sh` は基準時刻を決め、候補を `kind name cur cand published hours repo marks` の TSV にして表示する。経過時間は基準時刻からの時間（小数 1 桁）で、168 時間の判定は秒で比べてある。表の基準時刻と経過時間はこの出力を使う
 - 版の上げ方のルール（メジャー内、python・ruby は minor 内、0.x、gcloud、7 日ルール）で選んだ版が cand に入る。cand が `-` の行は候補なし
-- 印（marks）: `メジャー跨ぎ`、`メジャー跨ぎの X は対象外`、`壊れている`、`mise の Python`、`現行版に既知の脆弱性（OSV）`、`依存が 168 時間未満: …`（巻き込み依存が見送りなので親も見送り）、`revision だけ`、`第三者 tap`、`sha256 :no_check`、`Rosetta`、`種類が変わる`、`基準が 168 時間未満`、force push の疑い、`公開時刻不明`、`168 時間未満`（homebrew/core の formula。見送りの理由にしない）、`core の依存が 168 時間未満: …`（同じく理由にしない）、`新しく入る`（今は入っていない依存）、`依存のメジャー跨ぎ`（自分で入れていない依存。表に出すだけで、その依存の判定も親の判定も変えない）、`一緒に上がる: …`（親を上げると一緒に入る依存と dependents）。意味と扱いは references と下の判定の表に従う
+- 印（marks）: `メジャー跨ぎ`、`メジャー跨ぎの X は対象外`、`壊れている`、`mise の Python`、`現行版に既知の脆弱性（OSV）`、`依存が 168 時間未満: …`（第三者 tap の依存。親も要判断）、`revision だけ`、`第三者 tap`、`sha256 :no_check`、`== 固定`、`Rosetta`、`種類が変わる`、`基準が 168 時間未満`、`別の系統`（force push の疑い）、`公開時刻不明`、`公開時刻不明の依存: …`（親も見送り）、`168 時間未満`（homebrew/core の formula。見送りの理由にしない）、`core の依存が 168 時間未満: …`（同じく理由にしない）、`新しく入る`（今は入っていない依存）、`依存のメジャー跨ぎ`（自分で入れていない依存。表に出すだけで、その依存の判定も親の判定も変えない）、`一緒に上がる: …`（親を上げると一緒に入る依存と dependents）。意味と扱いは references と下の判定の表に従う
 - 「失敗」の節に出た種類は、references の「手順 1」のコマンドを手で回して補う
 - uv 管理の Python の minor（以下 `<PYVER>`）は出力の先頭に出る（入っている uv 管理の安定版のうち最新の minor）。安定版が 1 つも無いとき、find が pre-release を返したとき、より新しい minor の安定版が出ているときは、使う minor を表に `Python の minor` の行として出し、承認を取ってから変える
 
@@ -95,10 +96,11 @@ script が見ているものは次のとおり（詳しくは references の「�
 | Homebrew | `brew.md` | `brew update` のあと `HOMEBREW_NO_AUTO_UPDATE=1` で outdated、自分で入れた formula、`--vulnerable`、巻き込まれる依存 |
 | gh の拡張 | `gh-extension.md` | `gh extension list`、種類（precompiled・script）、Release の `published_at` か activity API の 168 時間前の default branch の先頭 |
 | zeno.zsh | `zeno.md` | `ZENO_COMMIT` と、activity API の 168 時間前の main の先頭 |
+| 固定したバージョン | `pins.md` | origin/main の `gitleaks.yml`、workflow の `uses:`、`NVIM_VERSION`、README の safe-chain と、GitHub Release |
 
 ### 手順 2: 侵害の事前確認（候補ごと）
 
-2-1 と 2-2 は全候補で行う。2-1 で 168 時間未満と分かった候補（homebrew/core の formula を除く。巻き込み依存を含む）は、2-2 で現行版に advisory がなければ見送りが決まるので、2-3・2-4 を省く。現行版に advisory があれば修正版の例外として 2-3・2-4 も行う。
+2-1 と 2-2 は全候補で行う。2-1 で 168 時間未満と分かった候補（brew の候補を除く）は、2-2 で現行版に advisory がなければ見送りが決まるので、2-3・2-4 を省く。現行版に advisory があれば修正版の例外として 2-3・2-4 も行う。
 
 2-1 は `collect.sh` の出力で済んでいる。2-2 の advisory、2-3、2-4 は次の 1 回でまとめて取る。
 
@@ -108,7 +110,7 @@ bash ~/.claude/skills/update-local-tools/scripts/check.sh
 
 - 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md`（2 回目からは `check-2.md`、`check-3.md`。前の結果は残る）に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は最後に表示される「全文」のファイルを Read で読む。compare の全文は `$OUT/compare/<名前>.txt`（2 回目からは `compare-2/`、`compare-3/`）に残る
 - 要約の行の末尾に `advisory=… 差分=…` が出る。値は `確認済み`（advisory は `確認済み（OSV）` と `確認済み（OSV、候補版は未確認）` もある。後者は入っているバージョンだけを OSV で調べた結果）、`確認不可`（引き先が無い）、`取得失敗`（rate limit などで引けなかった）、`未実施`（`差分=未実施` の候補を見送りから外すときは `check.sh --full <名前>` で取る）。この行が無い候補は `確認の記録なし` と出る
-- homebrew/core の formula 以外で、168 時間未満かつ脆弱性の印が無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
+- brew 以外で、168 時間未満かつ脆弱性の印が無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
 - script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
 - 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの判定が要るため）
 
@@ -145,13 +147,14 @@ gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghs
 |---|---|
 | uv 本体 | 一時ディレクトリに成果物を落として `gh attestation verify <file> --repo astral-sh/uv`。成功すれば signer は `astral-sh/uv/.github/workflows/release.yml` |
 | mise 本体 | `mise self-update` が置き換え前に署名を検証する。追加で確かめるなら uv と同じく `gh attestation verify <file> --repo jdx/mise` |
-| mise ツール | mise がインストール時に検証（aqua・github backend の attestation/slsa/cosign/minisign、`node.verify`）。表には「mise が検証」 |
+| mise ツール | `check.sh` の出力を表に写す。署名の定義（attestation・slsa・cosign・minisign・gpg）があれば「mise が検証」、checksum だけなら「署名なし（checksum のみ）」 |
 | uv 管理の Python のビルド | リリースの asset の digest で GitHub attestation を引く（`uv.md` のコマンド）。1 件以上あれば「attestation あり」 |
 | uv tool | PyPI の provenance を `curl -s -H 'Accept: application/vnd.pypi.integrity.v1+json' https://pypi.org/integrity/<name>/<version>/<file>/provenance` で取る。404 なら「provenance なし（PyPI の hash のみ）」 |
 | brew formula | homebrew/core の bottle は install 時に attestation が検証される（手順 4 で `HOMEBREW_VERIFY_ATTESTATIONS=1` を付ける）。ソースからビルドする formula と第三者 tap は「formula の sha256 のみ」 |
 | brew cask | cask に書かれた sha256 を brew が照合する。`sha256 :no_check` の cask は表で目立たせる |
 | gh の拡張（precompiled） | 一時ディレクトリに asset を落として `gh attestation verify <file> --repo <o>/<r>`。無ければ「署名なし（checksum 一致）」と書き、checksums のファイルと API の `digest` に合うかを見る。手順は `gh-extension.md` |
 | zeno.zsh、gh の拡張（script） | 署名は無い。表には「署名なし（commit で固定）」 |
+| 固定したバージョン | `pins.md` の「手順 2」 |
 
 一時ディレクトリは `mktemp -d` で作り、検証が終わったらファイルを消してから `rmdir` する。落とした成果物は実行しない。
 
@@ -179,8 +182,8 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 | 判定 | 条件 |
 |---|---|
 | 更新可 | 168 時間以上（homebrew/core の formula は、巻き込み依存を含めて経過時間を問わない）、要約に `advisory=確認済み` と `差分=確認済み` がある（確認不可の扱いは下の 2 つの表）、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される。署名の無い物は checksum が合うか commit で固定できればよい）、危険箇所に異常なし |
-| 見送り | 168 時間未満（homebrew/core の formula（巻き込み依存を含む）と、修正版の例外を除く）、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
-| 要判断 | 修正版の例外、下の表で要判断になるもの、168 時間未満で差分を確認できない自分で入れた homebrew/core の formula、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`） |
+| 見送り | 168 時間未満（brew の候補と修正版の例外を除く）、公開時刻が分からない（依存を含む）、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
+| 要判断 | 修正版の例外、168 時間未満の cask と第三者 tap の formula（巻き込み依存を含む）、下の表で要判断になるもの、168 時間未満で差分を確認できない自分で入れた homebrew/core の formula、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`） |
 
 複数の行に当てはまる候補は、見送り、要判断、更新可の順で先のものにする。
 
@@ -206,7 +209,7 @@ advisory を確認できない（`advisory=確認不可`。GitHub の repo が�
 |---|---|
 | homebrew/core の巻き込み依存 | ほかの条件が通れば更新可。差分を理由に親の判定は変えない。表の下に、名前、版、経過時間、確認できない理由を書く |
 | 自分で入れた homebrew/core の formula | 168 時間未満なら要判断。168 時間以上ならほかの条件が通れば更新可とし、同じく表の下に書く |
-| cask | 要判断（168 時間未満は見送り） |
+| cask | 要判断 |
 | 上のどれでもないもの（第三者 tap の formula、uv tool、mise のツールなど） | 168 時間以上でほかの条件が通れば更新可。表の下に書く |
 
 `差分=確認不可` でも、手で `compare-risky.sh` を通して差分を読めた候補は確認済みとして扱い、表のコード確認の列に「手で確認」と書く。
@@ -219,7 +222,7 @@ advisory を確認できない（`advisory=確認不可`。GitHub の repo が�
 |---|---|---|---|---|---|---|---|
 
 - 経過時間は `155 時間（6.5 日）` のように時間と日数を並べて書く。基準時刻も表の上に書く
-- 種類（uv 本体・uv tool・uv 管理の Python・mise 本体・mise ツール・brew formula・brew cask・巻き込み依存・gh の拡張・zeno.zsh）ごとに見出しで分ける
+- 種類（uv 本体・uv tool・uv 管理の Python・mise 本体・mise ツール・brew formula・brew cask・巻き込み依存・gh の拡張・zeno.zsh・固定したバージョン）ごとに見出しで分ける
 - zeno.zsh と script の gh の拡張の行は、現在 → 候補を commit の短い sha で書く
 - uv 管理の Python の行は、ツール名に `cpython-<PYVER>.<patch>+<tag>`、コード確認に「対象外（CPython のビルド）」と書く
 - 候補なしのツールは載せない。見送りは理由を判定の列に書く
@@ -229,16 +232,17 @@ advisory を確認できない（`advisory=確認不可`。GitHub の repo が�
 - 「要判断を選んで実行」なら、要判断の項目を multiSelect で選ばせる。選択肢が 1 つだけの問いを作らないよう、AskUserQuestion の上限（1 問に選択肢 2〜4 個、1 回に 4 問）の中で項目を問いに均等に分け、4 問を超える分は次の呼び出しで聞く（全体で 1 件なら、変えるか既定のままかの 2 択にする）
   - 親の選択肢の label には、一緒に上がるもののうち要判断の名前も書く。親を選ぶと、個別に選ばなくても一緒に上がる
   - 選択肢の label には、選んだときに起きることを書く（`node: 24.1.0 に上げる`、`ruff: 入れ直す` など）。選ばなかった項目が既定（上げない、入れ直さない）になる向きにそろえる
+- AskUserQuestion が使えないセッション（ワーカーなど、tool が無いか deny される）では、表と、同じ選択肢を本文に書いて止まる。プロンプトやルールに承認を求める方法があればそれで出す。承認の答えが届くまで手順 4 に進まず、表を出したことを承認とみなさない
 
 ### 手順 4: 承認分だけ更新する
 
 順序と失敗時の扱い:
-- uv 本体 → mise 本体 → mise ツール → brew → uv tool → gh の拡張 → zeno.zsh の順に 1 つずつ実行する
+- uv 本体 → mise 本体 → mise ツール → brew → uv tool → gh の拡張 → zeno.zsh → 固定したバージョンの順に 1 つずつ実行する
 - gh の拡張を brew のあとにするのは、gh 本体が brew の formula で、拡張を入れる gh を先に上げておくため
 - uv tool を最後にするのは、mise の Python を参照したままの tool が mise の更新で壊れることがあるため。mise の python を更新したら、手順 1 の uv tool の一覧を取り直し、壊れたものを表に足して承認を取り直す
 - どれかが失敗したら、エラー処理の表の「更新コマンドの失敗」に従う
 
-mise のツールか zeno.zsh を承認したときは、mise ツールの前に dotfiles の worktree を origin/main から作る。
+mise のツール、zeno.zsh、固定したバージョンのどれかを承認したときは、mise ツールの前に dotfiles の worktree を origin/main から作る。
 
 ```bash
 br=chore/local-tools-$(date +%Y%m%d-%H%M)
@@ -256,30 +260,33 @@ git -C ~/dotfiles worktree add -b "$br" "$WT" origin/main
 | brew cask | `HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --cask <names>` |
 | uv tool の前準備（安定版の Python） | `uv.md` の「手順 4: uv tool の Python をそろえる」を参照 |
 | uv tool（メジャー内の更新） | `uv tool upgrade <name> --managed-python --python <PYVER> --exclude-newer "7 days"` |
+| 印 `== 固定` の uv tool | `uv tool upgrade` は上げないので、`uv tool install '<name>>=<cand>,<<next_major>' --managed-python --python <PYVER> --exclude-newer "7 days"`（`uv.md` の「手順 4」） |
 | uv tool（メジャー内に固定したい） | `uv tool install '<name>>=<cur>,<<next_major>' --managed-python --python <PYVER> --exclude-newer "7 days"` |
 | 壊れた uv tool、印 `mise の Python` の uv tool | `uv tool install <name> --reinstall --managed-python --python <PYVER> --exclude-newer "7 days"`。receipt に index があれば `--default-index <url>` を付ける。メジャー跨ぎを避けるなら上の範囲指定を使う |
 | gh の拡張 | 今のディレクトリを外に移してから `gh extension install <o>/<r> --pin <tag か sha>`（拡張ごと）。コマンド、確かめ方と失敗時は `gh-extension.md` の「手順 4」 |
 | zeno.zsh | `git -C ~/.local/share/zeno checkout --quiet --detach <cand>` が通ってから、`$WT/install.sh` の `ZENO_COMMIT` を `cand` の 40 桁の sha に Edit で書き換える（checkout が失敗したら書き換えずに止める） |
+| 固定したバージョン | `pins.md` の「手順 4」 |
 
 - uv tool の呼び方は `uv.md` の「手順 4」に従う。mise の config の書き換えと推移的な依存の扱いは `mise.md` の「手順 4」に従う
 
 ### 手順 5: worktree で commit、push、PR と報告
 
-worktree を作らなかった（mise のツールも zeno.zsh も上げなかった）ときは 3 だけを行う。
+worktree を作らなかった（mise のツール、zeno.zsh、固定したバージョンのどれも上げなかった）ときは 3 だけを行う。
 
-1. `git -C "$WT" status --short` が `configs/mise/config.toml` と `install.sh` だけであることを確かめ、ファイルごとに別に commit する（変わっていない方の commit は飛ばす）
+1. `git -C "$WT" status --short` が、承認して書き換えたファイルだけであることを確かめ、目的ごとに別に commit する（変わっていないものは飛ばす）。zeno.zsh と `pin:nvim` の両方で `install.sh` を変えたときは、`chore(deps): zeno.zsh と固定したバージョンを更新` の 1 つの commit にする
 
 ```bash
 . "$TMPDIR/local-tools-state.sh"; : "${WT:?}"
 git -C "$WT" add configs/mise/config.toml && git -C "$WT" commit -m "chore(mise): ツールバージョンを更新"   # mise を上げたときだけ
 git -C "$WT" add install.sh && git -C "$WT" commit -m "chore(zeno): zeno.zsh を <cand の短い sha> に上げる"   # zeno.zsh を上げたときだけ
+git -C "$WT" add <pins.md の表のファイル> && git -C "$WT" commit -m "chore(deps): 固定したバージョンを更新"   # 固定したバージョンを上げたときだけ
 git -C "$WT" push -u origin HEAD
 ```
 
 2. PR を作る。本文は `~/.claude/pull_request_template.md` の見出しに従い、表の全文は貼らず、要点だけを書く
 
-- Summary: 基準時刻、上げた mise のツールと zeno.zsh、7 日ルールと侵害の確認を通したこと
-- Test plan: 手順 4 の実行結果と、config の差分が版だけであること
+- Summary: 基準時刻、上げた mise のツール、zeno.zsh、固定したバージョン、7 日ルールと侵害の確認を通したこと
+- Test plan: 手順 4 の実行結果と、差分がバージョン（と checksum、SHA）だけであること
 - Review focus: 要判断で決めたもの、見送ったものと理由
 - Merge and release notes: merge のあとに手順 6 を回すまで、mise の新しい版は効かないこと（入ってはいる）
 
@@ -297,7 +304,7 @@ gh pr create -R capytan/dotfiles --base main --head "$br" --title "chore: ロー
 
 ```bash
 . "$TMPDIR/local-tools-state.sh"; : "${WT:?}"
-gh pr view "$br" -R capytan/dotfiles --json state,headRefOid --jq '"\(.state) \(.headRefOid)"'
+gh pr view "$br" -R capytan/dotfiles --json state,headRefOid,files --jq '"\(.state) \(.headRefOid)", .files[].path'
 git -C ~/dotfiles status --short --branch
 ```
 
@@ -305,11 +312,11 @@ git -C ~/dotfiles status --short --branch
 
 ```bash
 git -C ~/dotfiles pull --ff-only
-git -C ~/dotfiles diff --quiet <headRefOid> HEAD -- configs/mise/config.toml install.sh && echo SAME-AS-PR
+git -C ~/dotfiles diff --quiet <headRefOid> HEAD -- <上の gh pr view で出たファイル> && echo SAME-AS-PR
 (cd / && mise ls --global --missing)
 ```
 
-- `SAME-AS-PR` が出なければ（merge のあとに main の config か `install.sh` がまた変わった）、片付けずに報告する
+- `SAME-AS-PR` が出なければ（merge のあとに main の同じファイルがまた変わった）、片付けずに報告する
 - `mise ls --global --missing` が空なら、上げた版は手順 4 で入っていて、pull で効くようになった。出たツールがあれば報告する
 
 ここまで通ったら片付ける。merge commit を pull してあるので `branch -d` で消せる。

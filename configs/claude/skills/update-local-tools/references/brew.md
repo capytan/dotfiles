@@ -2,6 +2,12 @@
 
 SKILL.md の各手順から Read する。`$SKILL_DIR` と、判定や表の書き方などの共通の決まりは SKILL.md に従う。
 
+## developer command を使わない
+
+`brew cat`、`brew verify`、`brew unpack`、`brew livecheck`、`brew edit` などの developer command（`$(brew --repository)/Library/Homebrew/dev-cmd/` にあるもの）は使わない。1 回実行すると developer mode が on になって残り、`brew update` が Homebrew を release の tag に固定しなくなる。formula と cask の中身は `gh api` で tap の repo から読む。
+
+`brew developer` が enabled と出たら、表の下にそのことを書く。off にする（`brew developer off`）かは承認を取る。
+
 ## 手順 1: 候補の収集
 
 最初に `brew update` でメタデータをそろえる（ツールは更新しない）。以降は `HOMEBREW_NO_AUTO_UPDATE=1` を付け、確認した版と実際に入る版がずれないようにする。
@@ -34,7 +40,7 @@ gh api 'repos/Homebrew/homebrew-core/commits?path=Formula/p/pipx.rb&per_page=1' 
 
 ## 手順 2: homebrew/core の formula
 
-168 時間未満でも手順 2-2〜2-4 を行い、判定は SKILL.md の表に従う。第三者 tap の formula と cask には 7 日ルールと修正版の例外をそのまま使う。
+168 時間未満でも手順 2-2〜2-4 を行い、判定は SKILL.md の表に従う。第三者 tap の formula と cask も同じ確認をする。
 
 ## 手順 2-4: upstream の repo
 

@@ -19,10 +19,7 @@ bash "${SKILL_DIR:?}/scripts/activity-tip.sh" yuki-yano/zeno.zsh main "$cutoff"
 ```bash
 cand=<上の 1 列目>
 git -C "$Z" merge-base --is-ancestor "$cand" origin/main || echo "上流の main に載っていない（force push。止めて報告）"
-if [ "$base" = "$cand" ]; then echo "候補なし"
-elif git -C "$Z" merge-base --is-ancestor "$base" "$cand"; then echo "候補あり"
-elif git -C "$Z" merge-base --is-ancestor "$cand" "$base"; then echo "基準が 168 時間未満"
-else echo "別の系統（止めて報告）"; fi
+bash "${SKILL_DIR:?}/scripts/tip-status.sh" yuki-yano/zeno.zsh "$base" "$cand"
 git -C "$Z" log --format='%h %an <%ae> | %s' "$base..$cand"    # 上げる範囲
 ```
 

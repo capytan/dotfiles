@@ -2,7 +2,7 @@
 # 使い方: check.sh [--full] [<name> ...]
 # 報道の確認（WebSearch）と、差分を読んで判定するのは呼んだ側が行う。
 # 168 時間未満で現行版に脆弱性の印も無い候補は、見送りが決まるので 2-2 の advisory だけを見る。
-# homebrew/core の formula は経過時間で見送らないので、168 時間未満でも 2-3・2-4 を見る。
+# brew の formula と cask は経過時間で見送らないので、168 時間未満でも 2-3・2-4 を見る。
 # advisory を読んで現行版が影響を受けると分かった候補（修正版の例外）は、--full <name> で 2-3・2-4 も回す。
 # 落とした成果物は検証だけに使い、実行しない。
 set -uo pipefail
@@ -76,8 +76,11 @@ osv_advisories() {
 }
 
 # patch の片側（+ か -）で、今のバージョンを指す url・version・tag の行を数える。
+# tag は formula 自身の url の続きの行（空白 6 つ）だけを見る（resource の tag は深い）。1.0 は 11.0 や 1.0.1 と一致させない。
 version_lines() {
-  grep -E "^[$1](  (url|version) | +tag: )" <<< "$3" | grep -cF -- "$2"
+  local v
+  v=$(printf '%s' "$2" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+  grep -E "^[$1](  (url|version) |      tag: )" <<< "$3" | grep -cE -- "(^|[^0-9.]|(^|[^0-9])\.)$v($|[^0-9.]|\.($|[^0-9]))"
 }
 
 # 入っている版より後の変更を飛ばさないように、今のバージョンか revision を入れた commit に着くまで patch を出し、
@@ -153,7 +156,7 @@ show_compare() {
 
 attest_release_asset() {
   local repo=$1 tag=$2 pat=$3 d a
-  d=$(mktemp -d)
+  d=$(mktemp -d) || { echo "一時ディレクトリを作れない"; return; }
   if ! gh release download "$tag" -R "$repo" -p "$pat" -p '*checksums*' -p '*.sha256' -D "$d" >/dev/null 2>&1; then
     echo "asset を落とせない（$pat）"; rm -f "$d"/*; rmdir "$d"; return
   fi
@@ -188,6 +191,17 @@ release_provenance() {
   [ -n "$prev" ] && echo "前の版（$prev）の uploader: $(gh api "repos/$repo/releases/tags/$prev" --jq '[.assets[].uploader.login] | unique | join(",")' 2>&1)"
 }
 
+# aqua には checksum しか定義が無いツールがあるので、mise が署名を検証するかは定義の中身で分ける。
+mise_signature() {
+  mise tool "$1" --json 2>/dev/null | jq -er '
+    if (.security | type) != "array" then error("security が無い") else
+      [.security[].type] as $t | ($t - ["checksum"]) as $signed |
+      if ($signed | length) > 0 then "mise が検証（\($signed | join(","))）"
+      elif ($t | length) > 0 then "署名なし（checksum のみ）"
+      else "署名なし（checksum の定義も無い）" end
+    end' 2>/dev/null || echo "署名の情報が取れない"
+}
+
 pypi_provenance() {
   local name=$1 v=$2 file
   file=$(curl -sf "https://pypi.org/pypi/$name/$v/json" |
@@ -206,7 +220,7 @@ check_one() {
   local kind=$1 name=$2 cur=$3 cand=$4 pub=$5 h=$6 repo=$7 marks=$8 full=1
   local core=""
   case "$kind" in brew-formula|brew-dep) [[ "$marks" == *第三者\ tap* ]] || core=1 ;; esac
-  if [ -z "$FULL_ALL" ] && [ -z "$core" ] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
+  if [ -z "$FULL_ALL" ] && [[ "$kind" != brew-* ]] && [ -n "$pub" ] && ! is_old "$pub" && ! echo "$marks" | grep -qE '脆弱性|壊れている|mise の Python'; then full=""; fi
   echo "## $kind $name: ${cur:-（新規）} → $cand（${h:-?} 時間）${marks:+ 印: $marks}"
   [ -z "$full" ] && echo "168 時間未満で現行版に脆弱性の印が無いので、現行版の advisory だけを見る"
 
@@ -218,7 +232,8 @@ check_one() {
     go:*) eco_advisories go "${repo#go:}" ;;
     */*)
       repo_advisories "$repo"
-      case "$kind" in gh-ext-*) eco_advisories go "github.com/$repo" ;; esac ;;
+      case "$kind" in gh-ext-*) eco_advisories go "github.com/$repo" ;; esac
+      case "$name" in pin:*/*) eco_advisories actions "${name#pin:}" ;; esac ;;
     *) echo "upstream の repo が分からない（$repo）" ;;
   esac
   case "$kind" in brew-formula|brew-dep) osv_advisories "$name" "$marks" ;; esac
@@ -231,7 +246,14 @@ check_one() {
   case "$kind" in
     uv-self) attest_release_asset astral-sh/uv "$cand" "uv-aarch64-apple-darwin.tar.gz" ;;
     mise-self) attest_release_asset jdx/mise "v$cand" "mise-v$cand-macos-arm64.tar.gz" ;;
-    mise-tool) echo "mise がインストール時に検証" ;;
+    mise-tool) mise_signature "$name" ;;
+    pin)
+      case "$name" in
+        pin:gitleaks) attest_release_asset "$repo" "v$cand" "gitleaks_${cand}_linux_x64.tar.gz" ;;
+        pin:nvim) attest_release_asset "$repo" "v$cand" "nvim-linux-*.tar.gz" ;;
+        pin:safe-chain) attest_release_asset "$repo" "$cand" "install-safe-chain.sh" ;;
+        *) echo "署名なし（commit の SHA で固定）" ;;
+      esac ;;
     uv-tool) pypi_provenance "${repo#pypi:}" "$cand" ;;
     brew-formula|brew-dep)
       if [ -z "$core" ]; then echo "formula の sha256 のみ（第三者 tap）"
@@ -298,7 +320,7 @@ awk '
   /^確認の記録: /{ sub(/^確認の記録: /, ""); r=$0 }
   /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC|^- OSV /{ a++ }
   /^  uses: /{ u++ }
-  /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
+  /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致|^mise が検証|^署名/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
   /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い|コード確認不可/{ w = w (w ? "; " : "") $0 }
   END{ out() }
 ' "$REPORT"
