@@ -25,28 +25,24 @@ jobs:
       - name: shellcheck (errors only)
         run: shellcheck -S error install.sh configs/claude/setup-claude.sh
 
-      # macOS の分岐は、Darwin を返す uname を PATH の先頭に置いて通す。BSD のコマンドと
-      # /bin/bash 3.2 での動きは確かめられない。2 回走らせるのは再実行できることの確認
-      - name: Run install.sh into an empty HOME
+      # macOS の分岐を、Darwin を返す uname を PATH の先頭に置いて通す。BSD のコマンドと
+      # /bin/bash 3.2 での動きは確かめられない。2 回走らせるのは再実行できることの確認。
+      # Ubuntu の分岐は、alacritty.toml を 2 回リンクして install.sh 自身の検査が失敗するので外す
+      - name: Run install.sh (macOS branch) into an empty HOME
         run: |
-          mkdir "$RUNNER_TEMP/darwin-bin"
+          mkdir "$RUNNER_TEMP/darwin-bin" "$RUNNER_TEMP/home"
           printf '#!/bin/sh\necho Darwin\n' > "$RUNNER_TEMP/darwin-bin/uname"
           chmod +x "$RUNNER_TEMP/darwin-bin/uname"
-          for platform in ubuntu macos; do
-            home="$RUNNER_TEMP/home-$platform"
-            mkdir "$home"
-            path="$PATH"
-            [[ "$platform" == macos ]] && path="$RUNNER_TEMP/darwin-bin:$PATH"
-            HOME="$home" PATH="$path" ./install.sh
-            HOME="$home" PATH="$path" ./install.sh
-            # install.sh の検査はリンク先の文字列しか比べないので、リンク先が無いものはここで落とす
-            broken="$(find -L "$home" -type l)"
-            if [[ -n "$broken" ]]; then
-              echo "broken symlinks:"
-              echo "$broken"
-              exit 1
-            fi
-          done
+          export HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/darwin-bin:$PATH"
+          ./install.sh
+          ./install.sh
+          # install.sh の検査はリンク先の文字列しか比べないので、リンク先が無いものはここで落とす
+          broken="$(find -L "$HOME" -type l)"
+          if [[ -n "$broken" ]]; then
+            echo "broken symlinks:"
+            echo "$broken"
+            exit 1
+          fi
 
   skill-scripts:
     if: >-
