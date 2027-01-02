@@ -40,7 +40,7 @@ fi
 # 列: 親 依存 今 候補（今が「-」の依存は新しく入る）。依存には、親を上げると一緒に上がる dependents も入る。
 : > "$d/deps.tsv"
 : > "$d/source-build.txt"
-for f in "${onreq_outdated[@]}"; do
+for f in ${onreq_outdated[@]+"${onreq_outdated[@]}"}; do
   if ! plan=$(brew upgrade --dry-run --formula "$f" 2>"$d/dryrun.err"); then
     echo "brew upgrade --dry-run --formula $f が失敗: $(tail -3 "$d/dryrun.err")" >&2
     exit 1
