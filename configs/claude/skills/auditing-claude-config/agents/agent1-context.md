@@ -20,7 +20,7 @@ rules/ checks:
 
 Skill checks:
 - SIMPLE: 0–1 skills is fine.
-- ALL tiers: If skills exist, descriptions should be <12 words and say when to use.
+- ALL tiers: If skills exist, descriptions should be in the third person and say what the skill does and when to use it (triggers). The listing truncates `description` + `when_to_use` at 1,536 characters.
 - STANDARD+: Low-frequency skills may use `disable-model-invocation: true`, but Claude Code plugin skills should not rely on it until upstream invocation bugs are fixed.
 
 MEMORY.md checks, STANDARD+:
