@@ -1,6 +1,6 @@
 ---
 name: comment-pruner
-color: magenta
+color: purple
 description: diff か指定のファイルのコメントを、書いた本人でない立場で読み、消す候補と残すものに分け、消すコメントが隠していた作り直しの候補と、制約のコメントを型・検査・テストに置き換える案を返す。報告だけで、コードは触らない。呼んだ側は消す候補を読み直してから自分で消し、制約の置き換えはオーナーの承認を待つ。「コメントを刈って」「要らないコメントを消して」と言われたとき、PR の前に使う。コメントが正しいか（精度と腐り）を見るなら pr-review-toolkit:comment-analyzer を使う。
 tools: ["Read", "Grep", "Glob", "Bash"]
 model: sonnet
