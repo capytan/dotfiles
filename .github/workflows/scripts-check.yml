@@ -1,0 +1,75 @@
+name: scripts
+
+# ruleset の必須の check にできるよう paths で絞らない
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    # hooks-test.yml と同じく fork PR には compute を開放しない
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    name: install.sh
+    runs-on: ubuntu-latest
+    steps:
+      # tag は移動しうるので SHA 固定
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: shellcheck (errors only)
+        run: shellcheck -S error install.sh configs/claude/setup-claude.sh
+
+      # macOS の分岐は、Darwin を返す uname を PATH の先頭に置いて通す。BSD のコマンドと
+      # /bin/bash 3.2 での動きは確かめられない。2 回走らせるのは再実行できることの確認
+      - name: Run install.sh into an empty HOME
+        run: |
+          mkdir "$RUNNER_TEMP/darwin-bin"
+          printf '#!/bin/sh\necho Darwin\n' > "$RUNNER_TEMP/darwin-bin/uname"
+          chmod +x "$RUNNER_TEMP/darwin-bin/uname"
+          for platform in ubuntu macos; do
+            home="$RUNNER_TEMP/home-$platform"
+            mkdir "$home"
+            path="$PATH"
+            [[ "$platform" == macos ]] && path="$RUNNER_TEMP/darwin-bin:$PATH"
+            HOME="$home" PATH="$path" ./install.sh
+            HOME="$home" PATH="$path" ./install.sh
+            # install.sh の検査はリンク先の文字列しか比べないので、リンク先が無いものはここで落とす
+            broken="$(find -L "$home" -type l)"
+            if [[ -n "$broken" ]]; then
+              echo "broken symlinks:"
+              echo "$broken"
+              exit 1
+            fi
+          done
+
+  skill-scripts:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    name: skill scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Syntax check and shellcheck (errors only)
+        run: |
+          git ls-files -z 'configs/claude/skills/*.sh' | xargs -0 shellcheck -S error
+          git ls-files -z 'configs/claude/skills/*.py' | xargs -0 python3 -m py_compile
+
+      # test_sample.py は upstream の repo にある app/sample/make_sample.py を読む。
+      # gh skill が入れるのはスキルのディレクトリだけなので、ここでは動かない
+      - name: Run skill tests
+        run: |
+          git ls-files 'configs/claude/skills/*/tests/test_*.py' ':!configs/claude/skills/tsuzuri/tests/test_sample.py' |
+            while IFS= read -r test; do
+              echo "== $test"
+              python3 -m unittest discover -s "$(dirname "$test")" -p "$(basename "$test")" </dev/null
+            done
