@@ -1186,5 +1186,39 @@ check_eq 'rule 15: ほかの sh の allow では止めない' allow "$(prefix_de
 check_eq 'rule 15: 前置きに一致する allow が無い' '' \
   "$(jq -r '.permissions.allow[] | select(test("^Bash(\\((sh|\\*)|$)"))' "$SETTINGS")"
 
+# --- repo の Stop hook: 作業ツリーを filter に通さずに比べる ---
+_STOP_HOOK="$(cd "$(dirname "$0")/../../.." && pwd)/.claude/hooks/stop-hook-tests.sh"
+_STOP_DIR=$push_tmp/stop-hook
+git init -q -b main "$_STOP_DIR/repo"
+mkdir -p "$_STOP_DIR/repo/configs/claude/hooks"
+printf 'a\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+git -C "$_STOP_DIR/repo" add configs
+git -C "$_STOP_DIR/repo" -c user.name=t -c user.email=t@example.com commit -q -m init
+git -C "$_STOP_DIR/repo" update-ref refs/remotes/origin/main HEAD
+git -C "$_STOP_DIR/repo" config filter.x.clean "touch '$_STOP_DIR/ran'; cat"
+printf '*.sh filter=x\n' >"$_STOP_DIR/repo/.git/info/attributes"
+stop_status() {
+  (cd "$_STOP_DIR/repo" && TMPDIR=$_STOP_DIR "$HOOK_BASH" "$_STOP_HOOK" <<<"{\"session_id\":\"$1\"}" 2>/dev/null)
+  echo $?
+}
+# stat だけが変わったファイルは、git diff なら中身を比べ直すために filter に通す
+touch -t 200001010000 "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 中身が同じなら止めない' 0 "$(stop_status same)"
+printf 'b\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 中身を変えたら止める' 2 "$(stop_status changed)"
+check_eq 'Stop hook: 同じ変更の 2 回目は通す' 0 "$(stop_status changed)"
+printf 'c\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 変更が変わればまた止める' 2 "$(stop_status changed)"
+printf 'a\n' >"$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+chmod +x "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+check_eq 'Stop hook: 実行権限の変更で止める' 2 "$(stop_status mode)"
+chmod -x "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+mv "$_STOP_DIR/repo/configs/claude/hooks/a.sh" "$_STOP_DIR/a.sh"
+check_eq 'Stop hook: 削除で止める' 2 "$(stop_status deleted)"
+mv "$_STOP_DIR/a.sh" "$_STOP_DIR/repo/configs/claude/hooks/a.sh"
+ln -s a.sh "$_STOP_DIR/repo/configs/claude/hooks/l.sh"
+check_eq 'Stop hook: 追跡していない symlink で止める' 2 "$(stop_status untracked)"
+check_eq 'Stop hook: clean filter を実行しない' no "$([ -e "$_STOP_DIR/ran" ] && echo yes || echo no)"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

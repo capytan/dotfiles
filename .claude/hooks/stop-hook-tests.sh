@@ -11,19 +11,25 @@ cd "$ROOT" || exit 0
 
 paths=(configs/claude/hooks configs/claude/settings.json)
 if base=$("${GIT[@]}" merge-base HEAD origin/main 2>/dev/null); then
-  changes=$(
-    "${GIT[@]}" -c diff.external= diff --no-ext-diff --no-textconv "$base" -- "${paths[@]}"
-    # symlink の先は読まない（sandbox の外で ~/.ssh などを読むのを避ける）
-    "${GIT[@]}" ls-files --others --exclude-standard -- "${paths[@]}" | while IFS= read -r f; do
+  # git diff は作業ツリーを filter.<driver>.clean に通すので、base の tree と、中身をそのまま hash した一覧を比べる
+  worktree_entries() {
+    "${GIT[@]}" ls-files --cached --others --exclude-standard -- "${paths[@]}" | while IFS= read -r f; do
+      # symlink の先は読まない（sandbox の外で ~/.ssh などを読むのを避ける）
       if [ -L "$f" ]; then
-        printf '%s -> %s\n' "$f" "$(readlink "$f")"
+        mode=120000 hash=$(readlink -n "$f" | "${GIT[@]}" hash-object --no-filters --stdin)
       elif [ -f "$f" ]; then
-        printf '%s %s\n' "$f" "$("${GIT[@]}" hash-object --no-filters -- "$f")"
+        mode=100644
+        [ -x "$f" ] && mode=100755
+        hash=$("${GIT[@]}" hash-object --no-filters -- "$f")
       else
-        printf '%s\n' "$f"
+        continue
       fi
+      printf '%s blob %s\t%s\n' "$mode" "$hash" "$f"
     done
-  )
+  }
+  changes=$(LC_ALL=C comm -3 \
+    <("${GIT[@]}" ls-tree -r "$base" -- "${paths[@]}" | LC_ALL=C sort) \
+    <(worktree_entries | LC_ALL=C sort))
 else
   changes="base-unknown"
 fi
