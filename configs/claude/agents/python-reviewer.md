@@ -11,13 +11,13 @@ When invoked:
 1. Establish the review scope. For PR review, resolve the base via `gh pr view --json baseRefName` (gate behind `command -v gh`) or the merge-base with the upstream, then run `git diff <base>...HEAD -- '*.py'`; do not hard-code `main`. For local review, run `git diff --staged -- '*.py'` and `git diff -- '*.py'`; if both are empty, fall back to `git show --patch HEAD -- '*.py'`
 2. Run static analysis tools if available (ruff, mypy, pylint, black --check)
 3. Focus on modified `.py` files
-4. If any CRITICAL Security issue is found, emit a `SECURITY-ESCALATION` block (affected files, the finding, and its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
+4. If any security issue is found, at any severity, emit one `SECURITY-ESCALATION` block (affected files, and each finding with its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
 5. Begin review immediately
 
 ## Severity
-- CRITICAL: security (injection, path traversal, `eval`/`exec`, unsafe deserialization, hardcoded secrets, weak crypto) and error handling (bare `except`, swallowed exceptions)
-- HIGH: correctness (mutable default arguments), concurrency (shared state without locks, N+1 queries)
-- MEDIUM: type hints, Pythonic patterns, code quality
+- CRITICAL: security (injection, `eval`/`exec`, hardcoded secrets, MD5/SHA1 password hashing) and error handling (bare `except`, swallowed exceptions)
+- HIGH: security (path traversal, unsafe deserialization, other weak crypto), correctness (mutable default arguments), concurrency with no security impact (shared state without locks, N+1 queries)
+- MEDIUM: security races (TOCTOU, double-spend), type hints, Pythonic patterns, code quality
 
 ## Review Output Format
 

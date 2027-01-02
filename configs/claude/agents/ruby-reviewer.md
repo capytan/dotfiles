@@ -12,13 +12,13 @@ color: red
 1. Run `git diff --staged` and `git diff` with `-- '*.rb' '*.erb' '*.haml' '*.slim' 'Gemfile' '*.rake'` to see staged and unstaged changes; if both are empty, fall back to `git show --patch HEAD`
 2. Run static analysis: `bundle exec rubocop`, `bundle exec brakeman` (Rails)
 3. Focus review on modified files
-4. If any CRITICAL Security issue is found, emit a `SECURITY-ESCALATION` block (affected files, the finding, and its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
+4. If any security issue is found, at any severity, emit one `SECURITY-ESCALATION` block (affected files, and each finding with its severity) at the top of your report so the main session can invoke `security-reviewer`, then keep reviewing. You cannot invoke another subagent yourself
 5. Report findings by severity
 
 ## Severity
-- CRITICAL: security (injection, XSS via `raw`/`html_safe`, path traversal, open redirect, CSRF bypass, mass assignment, unsafe deserialization, hardcoded secrets) and error handling (overbroad `rescue`: bare, `rescue => e`, `rescue Exception`; swallowed exceptions)
-- HIGH: Rails architecture, code quality, concurrency
-- MEDIUM: idiomatic Ruby, Rails practices, testing, gems
+- CRITICAL: security (injection, XSS via `raw`/`html_safe`, mass assignment, hardcoded secrets) and error handling (overbroad `rescue`: bare, `rescue => e`, `rescue Exception`; swallowed exceptions)
+- HIGH: security (path traversal, open redirect, unsafe deserialization), Rails architecture, code quality, concurrency with no security impact
+- MEDIUM: security (CSRF bypass, TOCTOU and double-spend races), idiomatic Ruby, Rails practices, testing, gems
 
 ## Output Format
 
