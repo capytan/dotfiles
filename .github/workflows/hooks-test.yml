@@ -38,7 +38,7 @@ jobs:
       - name: Install test dependencies
         if: matrix.container != ''
         run: |
-          apk add --no-cache coreutils diffutils findutils gawk git grep jq perl-utils sed
+          apk add --no-cache coreutils diffutils findutils gawk git grep jq perl-utils python3 sed
           ln -s /usr/local/bin/bash /bin/bash
 
       # tag は移動しうるので SHA 固定
