@@ -29,19 +29,24 @@ dotfiles/
 │   ├── herdr/           # herdr multiplexer config and tab bar scripts
 │   ├── mise/            # Development environment manager config
 │   ├── nvim/            # Neovim (LazyVim) config and lazy-lock.json
+│   ├── starship/        # Starship prompt config
 │   ├── takumi-guard/    # Opt-in script for the anonymous Takumi Guard registry
-│   └── vscode/          # VSCode settings and extension list
+│   ├── vim/             # Legacy Vim config (vim-plug, not linked by install.sh)
+│   ├── vscode/          # VSCode settings and extension list
+│   ├── zed/             # Zed settings
+│   └── zeno/            # zeno.zsh snippets and completions
 ├── shell/               # Shell configuration (shared layer)
 │   ├── zshrc            # Thin loader (auto-detects platform)
 │   ├── zprofile         # Login shell settings
-│   ├── fzf.zsh          # fzf setup (platform-aware)
-│   └── zsh/             # Shared modules
-│       ├── aliases.zsh        # Shell aliases
-│       ├── fzf-functions.zsh  # fzf interactive functions
-│       ├── git-aliases.zsh    # Git aliases (oh-my-zsh style)
-│       ├── history.zsh        # History settings & shell options
-│       ├── tfj.zsh            # Terraform directory jumper
-│       └── tools.zsh          # mise, nvim, pnpm, gdcp
+│   └── zsh/             # Shared modules, sourced in number order
+│       ├── 01-options.zsh     # History settings & shell options
+│       ├── 02-environment.zsh # EDITOR and PATH
+│       ├── 03-tools.zsh       # mise, git-wt, safe-chain
+│       ├── 04-aliases.zsh     # Shell aliases
+│       ├── 05-completion.zsh  # compinit and completion styles
+│       ├── 06-functions.zsh   # git helpers, fzf functions, tfj
+│       ├── 07-fzf.zsh         # fzf setup (platform-aware)
+│       └── 08-zeno.zsh        # zeno.zsh snippet expansion
 ├── platform/            # Platform-specific layer
 │   ├── macos/           # Brewfile, defaults.sh, zprofile, zshrc
 │   └── ubuntu/          # zprofile, zshrc, alacritty config
@@ -57,8 +62,7 @@ dotfiles/
   └─ platform/$DOTFILES_PLATFORM/zprofile.zsh
 
 ~/.zshrc → shell/zshrc
-  ├─ shell/zsh/*.zsh (shared modules)
-  ├─ shell/fzf.zsh (platform-aware fzf setup)
+  ├─ shell/zsh/[0-9]*.zsh (shared modules)
   ├─ platform/$DOTFILES_PLATFORM/zshrc.zsh
   └─ shell/zsh/local.zsh (if exists, gitignored)
 ```
@@ -67,9 +71,8 @@ dotfiles/
 
 ## Key Aliases & Functions
 
-- **Git shortcuts**: `g` (git), `gb` (branch), `gsw` (switch), `gd` (diff), `gst` (status)
+- **Git shortcuts** (zeno snippets, expanded on space): `g` (git), `gb` (branch), `gsw` (switch), `gd` (diff), `gst` (status)
 - **FZF functions**: `fbr` (branch switch), `fbrm` (remote branch), `fa` (git add), `fzf-src` (ghq + fzf)
-- **Commit helpers**: `gdcp` (diff to Japanese commit msg), `gdcpe` (English)
 - **Modern CLI**: `cat` → bat, `ls` → eza, `du` → dust, `top` → btm
 
 ## Neovim Plugin Updates
