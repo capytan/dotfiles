@@ -3,9 +3,10 @@
 set -uo pipefail
 
 check="$(cd "$(dirname "$0")" && pwd)/check-hook-python.sh"
-# git hook などから呼ばれても呼び出し元の repo を操作せず、利用者の git の設定も読まない
-# shellcheck disable=SC2046
-unset $(git rev-parse --local-env-vars)
+# git hook などから呼ばれても呼び出し元の repo を操作せず、利用者の global の git の設定も読まない
+vars=$(git rev-parse --local-env-vars) || exit 1
+# shellcheck disable=SC2086
+unset $vars
 export GIT_CONFIG_GLOBAL=/dev/null
 utf8=$(locale -a | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
 utf8=${utf8:-C}
@@ -20,17 +21,25 @@ herdr='cd / && PYTHONPATH= bash ~/.claude/hooks/herdr-agent-state.sh session'
 
 settings() {
   jq -n '{hooks: {SessionStart: [{hooks: [$ARGS.positional[] | {type: "command", command: .}]}]}}' \
-    --args "$@" >configs/claude/settings.json
+    --args "$@" >configs/claude/settings.json || {
+    echo 'FAIL settings.json を作れない'
+    exit 1
+  }
 }
 
 fail=0
 expect() {
-  local want=$1 label=$2 rc
-  git add -A
-  bash "$check" >/dev/null 2>&1
+  local want=$1 label=$2 out rc
+  git add -A || {
+    echo "FAIL $label: git add"
+    exit 1
+  }
+  out=$(bash "$check" 2>&1)
   rc=$?
   [ "$rc" -eq "$want" ] || {
     echo "FAIL $label: rc=$rc"
+    printf '%s\n' "$out"
+    git ls-files
     fail=1
   }
 }

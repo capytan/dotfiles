@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # hook は開いたプロジェクトを cwd にして動くので、-I の無い python はプロジェクトの json.py などを実行する。
 # / への移動と、python の語が無い起動（変数に入れた "$PY" など）と、./python3 -I のようなプロジェクトの中の python は検査しない。
+# 2 行目以降の #! の行（heredoc で書き出すスクリプトの shebang）もコメントとして除く。
 # 使い方: repo の root で bash .github/scripts/check-hook-python.sh
 set -euo pipefail
 # UTF-8 の locale では、不正なバイトより後ろが照合に一致しない
