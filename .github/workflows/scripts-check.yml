@@ -23,30 +23,35 @@ jobs:
           persist-credentials: false
 
       - name: shellcheck (errors only)
-        run: shellcheck -S error install.sh configs/claude/setup-claude.sh
+        run: shellcheck -S error install.sh configs/claude/setup-claude.sh .github/scripts/check-install.sh
 
-      # macOS の分岐を、Darwin を返す uname を PATH の先頭に置いて通す。BSD のコマンドと
-      # /bin/bash 3.2 での動きは確かめられない。2 回走らせるのは再実行できることの確認。
-      # Ubuntu の分岐は、alacritty.toml を 2 回リンクして install.sh 自身の検査が失敗するので外す
-      - name: Run install.sh (macOS branch) into an empty HOME
+      - name: Run install.sh (Ubuntu branch) into an empty HOME
+        run: .github/scripts/check-install.sh ubuntu
+
+      # install-macos は必須の check にできないので、必須のこの job でも macOS の分岐を通す。
+      # Darwin を返す uname を PATH の先頭に置く。BSD のコマンドと /bin/bash 3.2 での動きは確かめられない
+      - name: Run install.sh (macOS branch, fake uname) into an empty HOME
         run: |
-          mkdir "$RUNNER_TEMP/darwin-bin" "$RUNNER_TEMP/home"
+          mkdir "$RUNNER_TEMP/darwin-bin"
           printf '#!/bin/sh\necho Darwin\n' > "$RUNNER_TEMP/darwin-bin/uname"
           chmod +x "$RUNNER_TEMP/darwin-bin/uname"
-          export HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/darwin-bin:$PATH"
-          ./install.sh
-          ./install.sh
-          # setup-claude.sh は実行権限が無いと黙って飛ばされ、下の find にも出ない
-          for link in "$HOME/.claude/hooks" "$HOME/.claude/settings.json"; do
-            [[ -L "$link" ]] || { echo "not linked: $link"; exit 1; }
-          done
-          # install.sh の検査はリンク先の文字列しか比べないので、リンク先が無いものはここで落とす
-          broken="$(find -L "$HOME" -type l)"
-          if [[ -n "$broken" ]]; then
-            echo "broken symlinks:"
-            echo "$broken"
-            exit 1
-          fi
+          PATH="$RUNNER_TEMP/darwin-bin:$PATH" .github/scripts/check-install.sh macos
+
+  # macOS の runner は割り当てられず cancel されることがあるので、必須の check にしない
+  install-macos:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    name: install.sh (macOS)
+    runs-on: macos-latest
+    steps:
+      # tag は移動しうるので SHA 固定
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run install.sh (macOS branch) into an empty HOME
+        run: .github/scripts/check-install.sh macos
 
   skill-scripts:
     if: >-
@@ -63,6 +68,7 @@ jobs:
         run: |
           git ls-files -z 'configs/claude/skills/*.sh' | xargs -0 shellcheck -S error
           git ls-files -z 'configs/claude/skills/*.py' | xargs -0 python3 -m py_compile
+          git ls-files -z 'configs/claude/skills/*.cjs' | xargs -0 -n 1 node --check
 
       # test_sample.py は upstream の repo にある app/sample/make_sample.py を読む。
       # gh skill が入れるのはスキルのディレクトリだけなので、ここでは動かない
@@ -77,3 +83,12 @@ jobs:
             echo "== $test"
             python3 -m unittest discover -s "$(dirname "$test")" -p "$(basename "$test")" </dev/null
           done <<<"$tests"
+
+      - name: Run skill tests (.cjs)
+        run: |
+          tests="$(git ls-files 'configs/claude/skills/*.test.cjs')"
+          if [[ -z "$tests" ]]; then
+            echo "no .cjs skill tests found"
+            exit 1
+          fi
+          xargs node --test <<<"$tests"
