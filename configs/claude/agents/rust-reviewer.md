@@ -19,9 +19,9 @@ When invoked:
 6. Begin review
 
 ## Severity
-- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, hardcoded secrets, races that bypass authorization or expose secrets) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths, `panic!`/`todo!` on recoverable paths)
-- HIGH: security (path traversal, untrusted deserialization, double-spend races, CSRF verification removed or disabled on a state-changing cookie-authenticated operation), ownership and lifetimes, concurrency with no security impact, code quality
-- MEDIUM: other CSRF gaps and security races (TOCTOU), performance, best practices
+- CRITICAL: safety (`unsafe` without justification, soundness), security (injection incl. `std::process::Command` with untrusted input, hardcoded secrets, races that bypass authentication or access control, or expose secrets) and error handling (silenced `#[must_use]` results, `unwrap` on fallible paths, `panic!`/`todo!` on recoverable paths)
+- HIGH: security (path traversal, untrusted deserialization, double-spend races, races that let an outside caller cause a crash, hang or data corruption, CSRF verification missing, removed or disabled on a state-changing cookie-authenticated operation), ownership and lifetimes, concurrency bugs that are not security races, code quality
+- MEDIUM: other CSRF gaps, other security races (such as TOCTOU), performance, best practices
 
 ## Review Output Format
 

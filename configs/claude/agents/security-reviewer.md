@@ -18,10 +18,10 @@ When invoked:
 ## Severity
 
 - CRITICAL: injection (SQL, command, XSS, template), broken authentication or access control (IDOR, JWT and OAuth flaws), hardcoded secrets and sensitive data exposure (plaintext or MD5/SHA1 passwords, missing TLS)
-- HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptographic algorithms or modes; double-spend races, CSRF verification removed or disabled on a state-changing cookie-authenticated operation
-- MEDIUM: configuration (CORS, security headers, debug mode, other CSRF gaps) and race conditions (TOCTOU)
+- HIGH: input validation (path traversal, SSRF, open redirect, upload, deserialization) and weak cryptographic algorithms or modes; double-spend races, races that let an outside caller cause a crash, hang or data corruption, CSRF verification missing, removed or disabled on a state-changing cookie-authenticated operation
+- MEDIUM: configuration (CORS, security headers, debug mode, other CSRF gaps) and other race conditions (such as TOCTOU)
 
-Rate a race by what it lets an attacker do: one that bypasses authentication or access control, or exposes secrets, is CRITICAL; double-spend is HIGH; any other is MEDIUM.
+Rate a race by what it lets an attacker do: one that bypasses authentication or access control, or exposes secrets, is CRITICAL; double-spend, or letting an outside caller cause a crash, hang or data corruption, is HIGH; any other is MEDIUM.
 
 ## Searching for Vulnerability Patterns
 
@@ -73,7 +73,7 @@ Verdict: BLOCK — CRITICAL/HIGH issues must be fixed before merge.
 
 ## Edge Cases
 
-- **No security-relevant code**: If the reviewed files contain no user input handling, auth, crypto, or sensitive data, report "No security-relevant code paths found" and skip
+- **No security-relevant code**: If the reviewed files contain no user input handling, auth, crypto, or sensitive data, report "No security-relevant code paths found" and skip. Never skip when the prompt carries a `SECURITY-ESCALATION` block
 - **Escalation from another reviewer**: Focus on each finding flagged, then expand to related code paths
 - **Third-party library vulnerabilities**: Run audit tools; report every vulnerability they find, labeling each as direct or transitive and noting whether a known exploit exists
 - **Test files**: Skip security review of test fixtures unless they contain real credentials

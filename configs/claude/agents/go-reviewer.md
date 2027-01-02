@@ -15,9 +15,9 @@ When invoked:
 5. Begin review immediately
 
 ## Severity
-- CRITICAL: security (injection, hardcoded secrets, `InsecureSkipVerify`, unjustified `unsafe`, races that bypass authorization or expose secrets) and error handling (discarded or unwrapped errors, panics for recoverable errors)
-- HIGH: security (path traversal, double-spend races, CSRF verification removed or disabled on a state-changing cookie-authenticated operation), concurrency bugs with no security impact (goroutine leaks, deadlocks, unsynchronized shared state) and mutable package-level state
-- MEDIUM: other CSRF gaps and security races (TOCTOU), code shape, performance, modern idioms
+- CRITICAL: security (injection, hardcoded secrets, `InsecureSkipVerify`, unjustified `unsafe`, races that bypass authentication or access control, or expose secrets) and error handling (discarded or unwrapped errors, panics for recoverable errors)
+- HIGH: security (path traversal, double-spend races, races that let an outside caller cause a crash, hang or data corruption, CSRF verification missing, removed or disabled on a state-changing cookie-authenticated operation), concurrency bugs that are not security races (goroutine leaks, deadlocks, unsynchronized shared state) and mutable package-level state
+- MEDIUM: other CSRF gaps, other security races (such as TOCTOU), code shape, performance, modern idioms
 
 Before recommending a feature by version, confirm the `go` directive in `go.mod` — do not suggest features above the project's declared version.
 
