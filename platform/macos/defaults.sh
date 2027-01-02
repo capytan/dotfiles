@@ -1,6 +1,6 @@
 #!/bin/sh
 # macOS System Preferences via defaults command
-# Run: source macos/defaults.sh
+# Run: source platform/macos/defaults.sh
 # To revert a setting: defaults delete <domain> <key>
 
 echo "Applying macOS defaults..."
@@ -31,6 +31,8 @@ defaults write com.apple.finder FXDefaultSearchScope -string "SCcf"
 # VSCode: disable press-and-hold for character picker (default: true)
 defaults write com.microsoft.VSCode ApplePressAndHoldEnabled -bool false
 defaults write com.microsoft.VSCodeInsiders ApplePressAndHoldEnabled -bool false
+# Cursor
+defaults write com.todesktop.230313mzl4w4u92 ApplePressAndHoldEnabled -bool false
 
 # Key repeat rate (default: 6, lower = faster, min = 1)
 defaults write NSGlobalDomain KeyRepeat -int 1
@@ -43,6 +45,7 @@ defaults write NSGlobalDomain InitialKeyRepeat -int 10
 # =============================================================================
 
 # Screenshot save location (default: ~/Desktop)
+mkdir -p "${HOME}/Pictures/Screenshots"
 defaults write com.apple.screencapture location -string "${HOME}/Pictures/Screenshots"
 
 # Disable window shadow in screenshots (default: false)
