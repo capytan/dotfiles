@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: shellcheck (errors only)
-        run: shellcheck -S error install.sh configs/claude/setup-claude.sh .github/scripts/check-install.sh
+        run: shellcheck -S error install.sh configs/claude/setup-claude.sh .github/scripts/check-install.sh .github/scripts/check-hook-python.sh
 
       - name: Run install.sh (Ubuntu branch) into an empty HOME
         run: .github/scripts/check-install.sh ubuntu
