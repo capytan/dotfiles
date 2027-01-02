@@ -6,7 +6,6 @@
 set +e  # Best-effort collection — keep going if individual probes fail.
 
 P="$(pwd)"
-SETTINGS="$P/.claude/settings.local.json"
 # Claude Code names the project directory by replacing every non-alphanumeric character of the cwd with "-"
 PROJECT_DIR="$HOME/.claude/projects/$(printf '%s' "$P" | sed 's|[^A-Za-z0-9]|-|g')"
 TMP_BASE="${TMPDIR:-/tmp}"
@@ -28,12 +27,19 @@ redact() {
 # wc -w barely counts Japanese, and wc -m counts bytes under the C locale.
 # The token estimate takes a non-ASCII character as 1 token and 4 ASCII characters as 1.
 size() {
-  perl -CSD -0777 -ne '$c = length; $n = () = /[^\x00-\x7F]/g }{ printf "chars=%d est_tokens=%d\n", $c, $n + ($c - $n) / 4' 2>/dev/null
+  perl -CSD -0777 -ne '$c = length; $n = () = /[^\x00-\x7F]/g }{ printf "chars=%d est_tok=%d\n", $c, $n + ($c - $n) / 4' 2>/dev/null
 }
 
 # find -L, because skills/ or a single skill in it can be a symlink.
+# Indented lines after "description:" belong to it (block and folded scalars).
 skill_desc() {
-  find -L "$P/.claude/skills" "$HOME/.claude/skills" -name SKILL.md -exec grep -H "^description:" {} + 2>/dev/null | sort -u
+  find -L "$P/.claude/skills" "$HOME/.claude/skills" -name SKILL.md 2>/dev/null | sort -u | while IFS= read -r f; do
+    awk 'NR == 1 { if ($0 != "---") exit; next }
+         /^---/ { exit }
+         /^description:/ { print FILENAME ":" $0; d = 1; next }
+         d && /^([ \t]|$)/ { print; next }
+         { d = 0 }' "$f"
+  done
 }
 
 collect() {
@@ -43,7 +49,9 @@ echo "=== TIER METRICS ==="
 if [ "$(git -C "$P" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   echo "project_files: $(git -C "$P" ls-files | wc -l)"
 else
-  echo "project_files: $(find "$P" -mindepth 1 \( -name .git -o -name .bare -o -name node_modules -o -name dist -o -name build \) -prune -o -type f -print 2>/dev/null | wc -l)"
+  # The largest tier starts above 5000, so stop there instead of walking a whole home directory.
+  N=$(find "$P" -mindepth 1 \( -name .git -o -name .bare -o -name node_modules -o -name dist -o -name build \) -prune -o -type f -print 2>/dev/null | head -n 5001 | wc -l)
+  if [ "$N" -gt 5000 ]; then echo "project_files: 5000+ (stopped counting)"; else echo "project_files: $N"; fi
 fi
 echo "contributors: $(git -C "$P" log -n 500 --format='%ae' 2>/dev/null | sort -u | wc -l)"
 echo "ci_workflows:  $(ls "$P/.github/workflows/"*.yml "$P/.github/workflows/"*.yaml 2>/dev/null | wc -l)"
@@ -52,14 +60,13 @@ echo "claude_md_lines: $(wc -l < "$P/CLAUDE.md" 2>/dev/null)"
 
 echo "=== CLAUDE.md (global) ===" ; cat ~/.claude/CLAUDE.md 2>/dev/null || echo "(none)"
 echo "=== CLAUDE.md (local) ===" ; cat "$P/CLAUDE.md" 2>/dev/null || echo "(none)"
-echo "=== settings.local.json ===" ; cat "$SETTINGS" 2>/dev/null || echo "(none)"
 echo "=== rules/ ===" ; find "$P/.claude/rules" -name "*.md" 2>/dev/null | while IFS= read -r f; do echo "--- $f ---"; cat "$f"; done
 echo "=== skill descriptions ===" ; skill_desc
 echo "=== STARTUP CONTEXT ESTIMATE ==="
 echo "global_claude: $(cat ~/.claude/CLAUDE.md 2>/dev/null | size)"
 echo "local_claude: $(cat "$P/CLAUDE.md" 2>/dev/null | size)"
 echo "rules: $(find "$P/.claude/rules" -name "*.md" 2>/dev/null | while IFS= read -r f; do cat "$f"; done | size)"
-echo "skill_desc: $(skill_desc | sed 's/^[^:]*:description:[[:space:]]*//' | size)"
+echo "skill_desc: $(skill_desc | sed -e 's/^[^:]*:description:[[:space:]]*//' -e 's/^[[:space:]]*//' | size)"
 PROJECT="$P" command python3 - <<'PY' 2>/dev/null || echo "(unavailable: python3 failed; hooks, MCP, and allowedTools not collected)"
 import collections, json, os, re
 
@@ -108,14 +115,19 @@ def hook_summary(hook):
     if isinstance(command, str) and command.split():
         words = command.split()
         out['program'] = program(words[0])
-        if out['program'] in ('bash', 'sh', 'zsh', 'python3', 'python', 'node') and len(words) > 1:
+        scripts = ('.sh', '.py', '.js', '.mjs', '.ts', '.rb')
+        if out['program'].endswith(scripts):
+            out['script'] = out['program']
+        elif out['program'] in ('bash', 'sh', 'zsh', 'python3', 'python', 'node') and len(words) > 1:
             script = program(words[1])
-            if script.endswith(('.sh', '.py', '.js', '.mjs', '.ts', '.rb')):
+            if script.endswith(scripts):
                 out['script'] = script
         out['flags'] = [label for label, pattern in (
-            ('runs_tests', r'\btests?\b'),
+            ('runs_tests', r'\b(pytest|vitest|jest|rspec|phpunit|bats)\b'
+                           r'|\b(npm|pnpm|yarn|bun|go|cargo|make|rails|gradle|mvn)\s+(run\s+)?tests?\b'
+                           r'|(\btests?[-_][\w-]*|[\w-]+[-_]tests?)\.(sh|py|js|ts|rb)\b'),
             ('limits_output', r'\|\s*(head|tail)\b'),
-            ('discards_errors', r'2>\s*/dev/null|\|\|\s*true\b'),
+            ('discards_errors', r'(2>|&>)\s*/dev/null|/dev/null\s+2>&1|\|\|\s*(true\b|:(\s|;|$))'),
             ('uses_file_path', r'CLAUDE_TOOL_INPUT_FILE_PATH'),
         ) if re.search(pattern, command)]
     return out
@@ -147,13 +159,22 @@ def rule_summary(rule):
         head = program(words[0].split(':')[0]) + ' ' if words and words[0] != '*' else ''
         flags = [label for label, pattern in (
             ('sudo', r'\bsudo\b'),
-            ('recursive-delete-of-root', r'\brm\s+-\w*[rR]\w*\s+(/|~|\$HOME)(\s|\*|$)'),
+            # "rm *" and "rm:*" allow the recursive form too
+            ('recursive-delete', r'\brm\b[^;&|]*?\s(-[a-zA-Z]*[rR]|--recursive)|\brm(\s+|:)?\*$'),
+            ('targets-root-or-home', r'\brm\b[^;&|]*?\s["\']?(/|~|\$HOME|\$\{HOME\})["\']?/?(\*|:\*)?["\']?(\s|$)'),
             ('redirect', r'>'),
-            ('force-push', r'\bpush\b.*(\s-f\b|--force)'),
+            ('force-push', r'\bpush\b.*(\s-[a-zA-Z]*f|--force)'),
             ('names-main', r'\bpush\b.*\b(main|master)\b'),
         ) if re.search(pattern, spec)]
     wildcard = '*' if '*' in spec else ''
     return f'{tool}({head}…{wildcard})' + (f' [{", ".join(flags)}]' if flags else '')
+
+# Values in env are often credentials, so only the key names are printed.
+print('=== env keys ===')
+for header, d, error in scopes:
+    print(header)
+    keys = [k if re.fullmatch(r'\w{1,80}', k) else '(other)' for k in get(d, 'env', dict)]
+    print(error or '\n'.join(keys) or '(none)')
 
 print('=== hooks ===')
 for header, d, error in scopes:
@@ -170,7 +191,7 @@ for _, d, _ in scopes:
 n = len(names)
 print(f'servers({n}):', ', '.join(names))
 est = n * 25 * 200
-print(f'est_tokens: ~{est} ({round(est/2000)}% of 200K; assumes 25 tools/server x 200 tokens, directional only)')
+print(f'est_tok: ~{est} ({round(est/2000)}% of 200K; assumes 25 tools/server x 200 tokens, directional only)')
 
 print('=== MCP FILESYSTEM ===')
 if set(names) - set(s) and 'filesystem' not in s:
@@ -182,7 +203,7 @@ else:
     if isinstance(fs, dict):
         a = fs.get('allowedDirectories') or (fs.get('config', {}).get('allowedDirectories') if isinstance(fs.get('config'), dict) else [])
         if not a and isinstance(fs.get('args'), list):
-            args = fs['args']
+            args = [v for v in fs['args'] if isinstance(v, str)]
             for i, v in enumerate(args):
                 if v in ('--allowed-directories', '--allowedDirectories') and i+1 < len(args):
                     a = [args[i+1]]

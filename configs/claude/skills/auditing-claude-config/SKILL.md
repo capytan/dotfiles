@@ -24,7 +24,7 @@ bash "${CLAUDE_SKILL_DIR}/scripts/collect.sh"
 | STANDARD | 500〜5,000 ファイル、少人数か CI あり | CLAUDE.md と rules 1〜2 本、スキル 2〜4 本、基本の hook |
 | COMPLEX | 5,000 ファイル超、複数人、複数言語、CI | 6 層そろえる |
 
-規模より上の要求を当てない。`project_files` は `git ls-files` の数で、git の外では `.git`、`node_modules`、`dist`、`build` を除くファイルの数。規模が実感と違えば数え直す。
+規模より上の要求を当てない。`project_files` は `git ls-files` の数で、git の外では `.git`、`node_modules`、`dist`、`build` を除くファイルの数で、5,000 を超えたら数えるのをやめる。規模が実感と違えば数え直す。
 
 ## 3. 読む
 
