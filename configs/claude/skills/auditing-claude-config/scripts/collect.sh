@@ -39,10 +39,11 @@ skill_desc() {
 collect() {
 
 echo "=== TIER METRICS ==="
-if git -C "$P" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+# A bare repository beside its worktrees exits 0 and prints "false".
+if [ "$(git -C "$P" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   echo "project_files: $(git -C "$P" ls-files | wc -l)"
 else
-  echo "project_files: $(find "$P" -mindepth 1 \( -name .git -o -name node_modules -o -name dist -o -name build \) -prune -o -type f -print 2>/dev/null | wc -l)"
+  echo "project_files: $(find "$P" -mindepth 1 \( -name .git -o -name .bare -o -name node_modules -o -name dist -o -name build \) -prune -o -type f -print 2>/dev/null | wc -l)"
 fi
 echo "contributors: $(git -C "$P" log -n 500 --format='%ae' 2>/dev/null | sort -u | wc -l)"
 echo "ci_workflows:  $(ls "$P/.github/workflows/"*.yml "$P/.github/workflows/"*.yaml 2>/dev/null | wc -l)"
@@ -60,7 +61,7 @@ echo "local_claude: $(cat "$P/CLAUDE.md" 2>/dev/null | size)"
 echo "rules: $(find "$P/.claude/rules" -name "*.md" 2>/dev/null | while IFS= read -r f; do cat "$f"; done | size)"
 echo "skill_desc: $(skill_desc | sed 's/^[^:]*:description:[[:space:]]*//' | size)"
 PROJECT="$P" command python3 - <<'PY' 2>/dev/null || echo "(unavailable: python3 failed; hooks, MCP, and allowedTools not collected)"
-import json, os
+import collections, json, os, re
 
 project = os.environ['PROJECT']
 scopes, seen = [], set()
@@ -80,20 +81,92 @@ for scope, path in (('user', os.path.expanduser('~/.claude/settings.json')),
         error = '(no file)'
     except Exception as e:
         error = f'(cannot load: {e})'
+    if not isinstance(data, dict):
+        data, error = {}, '(unexpected type: the top level is not an object)'
     scopes.append((f'--- {scope}: {path} ---', data, error))
+
+def get(d, key, *types):
+    v = d.get(key) if isinstance(d, dict) else None
+    return v if isinstance(v, types) else types[0]()
+
+# Commands and rules can carry secrets that redact() does not recognize, so only
+# program names, tool names, and fixed labels are printed, never arguments.
+def program(word):
+    if '=' in word:
+        return '(env assignment)'
+    name = word.replace('"', '').replace("'", '').rsplit('/', 1)[-1]
+    return name if re.fullmatch(r'[A-Za-z0-9_.-]{1,60}', name) else '(other)'
+
+def hook_summary(hook):
+    out = {}
+    if hook.get('type') in ('command', 'http', 'prompt', 'agent', 'mcp_tool'):
+        out['type'] = hook['type']
+    for key in ('timeout', 'async', 'once'):
+        if isinstance(hook.get(key), (bool, int, float)):
+            out[key] = hook[key]
+    command = hook.get('command')
+    if isinstance(command, str) and command.split():
+        words = command.split()
+        out['program'] = program(words[0])
+        if out['program'] in ('bash', 'sh', 'zsh', 'python3', 'python', 'node') and len(words) > 1:
+            script = program(words[1])
+            if script.endswith(('.sh', '.py', '.js', '.mjs', '.ts', '.rb')):
+                out['script'] = script
+        out['flags'] = [label for label, pattern in (
+            ('runs_tests', r'\btests?\b'),
+            ('limits_output', r'\|\s*(head|tail)\b'),
+            ('discards_errors', r'2>\s*/dev/null|\|\|\s*true\b'),
+            ('uses_file_path', r'CLAUDE_TOOL_INPUT_FILE_PATH'),
+        ) if re.search(pattern, command)]
+    return out
+
+def hooks_summary(hooks):
+    out = {}
+    for event, entries in hooks.items():
+        rows = []
+        for entry in entries if isinstance(entries, list) else []:
+            row = {}
+            matcher = get(entry, 'matcher', str)
+            if matcher:
+                row['matcher'] = matcher if re.fullmatch(r'[\w|.*?^$()-]{1,200}', matcher) else '(other)'
+            row['hooks'] = [hook_summary(h) for h in get(entry, 'hooks', list) if isinstance(h, dict)]
+            rows.append(row)
+        out[event if re.fullmatch(r'\w{1,40}', event) else '(other)'] = rows
+    return out
+
+def rule_summary(rule):
+    m = re.fullmatch(r'([A-Za-z_][\w*-]*)(?:\((.*)\))?', rule if isinstance(rule, str) else '', re.S)
+    if not m:
+        return '(unparsed)'
+    tool, spec = m.group(1), m.group(2)
+    if spec is None:
+        return tool
+    flags, head = [], ''
+    if tool == 'Bash':
+        words = spec.split()
+        head = program(words[0].split(':')[0]) + ' ' if words and words[0] != '*' else ''
+        flags = [label for label, pattern in (
+            ('sudo', r'\bsudo\b'),
+            ('recursive-delete-of-root', r'\brm\s+-\w*[rR]\w*\s+(/|~|\$HOME)(\s|\*|$)'),
+            ('redirect', r'>'),
+            ('force-push', r'\bpush\b.*(\s-f\b|--force)'),
+            ('names-main', r'\bpush\b.*\b(main|master)\b'),
+        ) if re.search(pattern, spec)]
+    wildcard = '*' if '*' in spec else ''
+    return f'{tool}({head}…{wildcard})' + (f' [{", ".join(flags)}]' if flags else '')
 
 print('=== hooks ===')
 for header, d, error in scopes:
     print(header)
-    print(error or json.dumps(d.get('hooks', {}), indent=2))
+    print(error or json.dumps(hooks_summary(get(d, 'hooks', dict)), indent=2))
 
 print('=== MCP ===')
 s, names = {}, []
 for _, d, _ in scopes:
-    v = d.get('mcpServers', d.get('enabledMcpjsonServers', {}))
+    v = get(d, 'mcpServers', dict) or get(d, 'enabledMcpjsonServers', list, dict)
     if isinstance(v, dict):
         s.update(v)
-    names += [x for x in v if x not in names]
+    names += [x for x in v if isinstance(x, str) and x not in names]
 n = len(names)
 print(f'servers({n}):', ', '.join(names))
 est = n * 25 * 200
@@ -121,9 +194,10 @@ else:
 
 print('=== allowedTools count ===')
 for header, d, error in scopes:
-    allow = d.get('permissions', {}).get('allow', [])
+    allow = get(get(d, 'permissions', dict), 'allow', list)
     print(header)
-    print(error or '\n'.join([f'count: {len(allow)}', *allow]))
+    kinds = collections.Counter(rule_summary(r) for r in allow)
+    print(error or '\n'.join([f'count: {len(allow)}', *(f'{k} x{n}' for k, n in sorted(kinds.items()))]))
 PY
 echo "=== NESTED CLAUDE.md ===" ; find "$P" -maxdepth 4 -name "CLAUDE.md" -not -path "$P/CLAUDE.md" -not -path "*/.git/*" -not -path "*/node_modules/*" 2>/dev/null || echo "(none)"
 echo "=== GITIGNORE ==="
