@@ -48,7 +48,7 @@ herdr api snapshot
 jq -r '[.. | objects | (.cwd?, .foreground_cwd?) | strings] | unique[]' '<保存されたパス>' > "$TMPDIR/herdr-cwd.txt"
 ```
 
-`herdr` はパイプやリダイレクトを付けず単独で実行する（付けると sandbox の中で動き、herdr に接続できない）。出力がそのまま会話に出たときは、`cwd` と `foreground_cwd` の値を Write で `$TMPDIR/herdr-cwd.txt`（パスは展開して渡す）に書く。`herdr-cwd.txt` に書けなかったか空なら、`.terraform` は候補にしない。
+`herdr` はパイプやリダイレクトを付けず単独で実行する（付けると sandbox の中で動き、herdr に接続できない）。出力がそのまま会話に出たときは、`cwd` と `foreground_cwd` の値を `mktemp -u "$TMPDIR/herdr-cwd.XXXXXX"` が返すまだ無いパスに Write で書き、以降の `herdr-cwd.txt` はこのファイルを指す。`herdr-cwd.txt` に書けなかったか空なら、`.terraform` は候補にしない。
 
 ## Execution Process
 

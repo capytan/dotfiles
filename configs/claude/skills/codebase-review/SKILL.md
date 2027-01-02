@@ -76,7 +76,7 @@ Each reads files directly via Read tool and returns findings in the **common for
 
 ### Agent #1: Rules Auditor
 
-name: "rules-auditor", model: user-selected (opus or sonnet)
+name: "rules-auditor", model: user-selected
 
 Audit source files for CLAUDE.md / REVIEW.md compliance.
 
@@ -90,7 +90,7 @@ Audit source files for CLAUDE.md / REVIEW.md compliance.
 
 ### Agent #2: Bug Scanner
 
-name: "bug-scanner", model: user-selected (opus or sonnet)
+name: "bug-scanner", model: user-selected
 
 Scan source files for obvious bugs.
 
@@ -105,7 +105,7 @@ Scan source files for obvious bugs.
 
 ### Agent #3: History Analyst
 
-name: "history-analyst", model: user-selected (opus or sonnet)
+name: "history-analyst", model: user-selected
 
 Use git log and blame to identify **high-risk areas** in the codebase.
 
@@ -118,7 +118,7 @@ Use git log and blame to identify **high-risk areas** in the codebase.
 
 ### Agent #4: Comments Auditor
 
-name: "comments-auditor", model: user-selected (opus or sonnet)
+name: "comments-auditor", model: user-selected
 
 Read code comments and check if they accurately reflect the code.
 
@@ -132,7 +132,7 @@ Read code comments and check if they accurately reflect the code.
 
 ### Agent #5: Architecture Analyst
 
-name: "architecture-analyst", model: user-selected (opus or sonnet)
+name: "architecture-analyst", model: user-selected
 
 Review file structure, dependencies, and architectural patterns.
 
@@ -147,7 +147,7 @@ Review file structure, dependencies, and architectural patterns.
 
 ### Agent #6: Security Scanner
 
-name: "security-scanner", model: user-selected (opus or sonnet)
+name: "security-scanner", model: user-selected
 
 OWASP-based security vulnerability scan across source files.
 
@@ -163,7 +163,7 @@ OWASP-based security vulnerability scan across source files.
 
 ### Agent #7: Dependency Analyst
 
-name: "dependency-analyst", model: user-selected (opus or sonnet)
+name: "dependency-analyst", model: user-selected
 
 Analyze package manifests, lock files, and dependency usage.
 

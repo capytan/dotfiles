@@ -52,7 +52,7 @@ allowed-tools: Bash(command python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py 
 command python3 ${CLAUDE_SKILL_DIR}/scripts/build_prompt.py --spacing none --type "PR の本文" path/to/file.md
 ```
 
-貼られた文や直前の返答が対象のときは、先に Write ツールで `$TMPDIR` の下の `gemini-proofread-input.md` に書き出してから、そのパスを渡す（Write は変数を展開しないので、`echo "$TMPDIR"` で確かめた絶対パスを使う）。Bash のヒアドキュメントで渡すと、本文に `rm -rf` などの文字列があったとき PreToolUse の hook に止められる。
+貼られた文や直前の返答が対象のときは、先に `mktemp -u "$TMPDIR/gemini-proofread-input.XXXXXX"` でまだ無いパスを作り、Write ツールでそこに書き出してから、そのパスを渡す（固定の名前だと、前の実行で残ったファイルを Write が上書きできない）。Bash のヒアドキュメントで渡すと、本文に `rm -rf` などの文字列があったとき PreToolUse の hook に止められる。
 
 終わり方:
 - exit 0: クリップボードに入れ、文字数と対象の文章の頭を stdout に出す
