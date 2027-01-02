@@ -44,7 +44,7 @@ echo "global_claude_words: $(wc -w < ~/.claude/CLAUDE.md 2>/dev/null | tr -d ' '
 echo "local_claude_words: $(wc -w < "$P/CLAUDE.md" 2>/dev/null | tr -d ' ' || echo 0)"
 echo "rules_words: $(find "$P/.claude/rules" -name "*.md" 2>/dev/null | while IFS= read -r f; do cat "$f"; done | wc -w | tr -d ' ')"
 echo "skill_desc_words: $({ [ -d "$P/.claude/skills" ] && grep -r "^description:" "$P/.claude/skills" 2>/dev/null; grep -r "^description:" ~/.claude/skills 2>/dev/null; } | wc -w | tr -d ' ')"
-SETTINGS_PATH="$SETTINGS" python3 - <<'PY' 2>/dev/null || echo "(unavailable: python3 not on PATH; hooks, MCP, and allowedTools not collected)"
+SETTINGS_PATH="$SETTINGS" command python3 - <<'PY' 2>/dev/null || echo "(unavailable: python3 not on PATH; hooks, MCP, and allowedTools not collected)"
 import json, os, sys
 settings_path = os.environ.get("SETTINGS_PATH", "")
 try:

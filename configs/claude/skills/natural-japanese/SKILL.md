@@ -29,7 +29,7 @@ description: 生成AIっぽい日本語（「XではなくY」「Xではない�
 ## 手順
 
 1. 通読してトーン、目的、読者をつかみ、文体（H）を決める。利用者の指定があればそれに従う
-2. 候補を機械で出す。N は `python3 -I "${CLAUDE_SKILL_DIR}/scripts/check_negation.py" <file>`、K は同じ場所の `check_touten.py`。貼られた文は Write で一時ファイルに 1 回書き、2 つの script に同じパスを渡す。候補は手がかりで、直すかは各パターンの条件で決める
+2. 候補を機械で出す。N は `command python3 -I "${CLAUDE_SKILL_DIR}/scripts/check_negation.py" <file>`、K は同じ場所の `check_touten.py`。貼られた文は Write で一時ファイルに 1 回書き、2 つの script に同じパスを渡す。候補は手がかりで、直すかは各パターンの条件で決める
 3. N を先に、続けて A〜G、J、K を見て書き換える
 4. 消した箇所に声を入れる（I）
 5. 書き換えた文で手順 2 をやり直し、`references/negation.md` の「書き換えた後の確認」と、文体が混ざっていないかを見る。読み返して AI が書いたと感じる箇所は書き直す

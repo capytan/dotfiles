@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """否定対比の候補を一覧にする。
 
-使い方: python3 -I check_negation.py <file>   （引数なしなら標準入力）
+使い方: command python3 -I check_negation.py <file>   （引数なしなら標準入力）
 指摘は候補であり、残すかどうかは references/negation.md の「残してよい条件」で判断する。
 """
 import os
