@@ -69,8 +69,7 @@ jobs:
           git ls-files -z 'configs/claude/skills/*.sh' | xargs -0 shellcheck -S error
           git ls-files -z 'configs/claude/skills/*.py' | xargs -0 python3 -m py_compile
           git ls-files -z 'configs/claude/skills/*.cjs' | xargs -0 -n 1 node --check
-          # hook はプロジェクトを cwd にして動く。herdr-agent-state.sh は herdr が生成するので除く
-          if git grep -nE "python3? +((- *)?<<|-[cm] )" -- configs/claude/hooks ':!configs/claude/hooks/test-*' ':!configs/claude/hooks/herdr-agent-state.sh'; then exit 1; fi
+          bash .github/scripts/check-hook-python.sh
 
       # test_sample.py は upstream の repo にある app/sample/make_sample.py を読む。
       # gh skill が入れるのはスキルのディレクトリだけなので、ここでは動かない
