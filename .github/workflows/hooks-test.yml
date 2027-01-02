@@ -18,7 +18,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       github.event.pull_request.head.repo.full_name == github.repository
     name: PreToolUse validator (${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
@@ -26,12 +26,20 @@ jobs:
         include:
           # 本番は settings.json の `bash ~/.claude/hooks/...` 経由で PATH の bash が使われる
           - name: bash 5
+            os: ubuntu-latest
             hook_bash: bash
             container: ""
           # macOS の /bin/bash は 3.2。bash 4/5 専用構文が混入していないことを確認する
           - name: bash 3.2
+            os: ubuntu-latest
             hook_bash: /bin/bash
             container: bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643
+          # BSD のコマンドと Apple の /bin/bash で確かめる。macOS の runner は割り当てられず
+          # cancel されることがあるので、必須の check にしない
+          - name: macOS
+            os: macos-latest
+            hook_bash: /bin/bash
+            container: ""
     steps:
       # image の bash は /usr/local/bin にある。GNU のコマンドは bash 5 の job と揃え、checkout より先に git を入れる。
       # apk の bash は入れない（/bin/bash が 5 になる）

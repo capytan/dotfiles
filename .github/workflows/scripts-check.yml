@@ -36,6 +36,10 @@ jobs:
           export HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/darwin-bin:$PATH"
           ./install.sh
           ./install.sh
+          # setup-claude.sh は実行権限が無いと黙って飛ばされ、下の find にも出ない
+          for link in "$HOME/.claude/hooks" "$HOME/.claude/settings.json"; do
+            [[ -L "$link" ]] || { echo "not linked: $link"; exit 1; }
+          done
           # install.sh の検査はリンク先の文字列しか比べないので、リンク先が無いものはここで落とす
           broken="$(find -L "$HOME" -type l)"
           if [[ -n "$broken" ]]; then
@@ -64,8 +68,12 @@ jobs:
       # gh skill が入れるのはスキルのディレクトリだけなので、ここでは動かない
       - name: Run skill tests
         run: |
-          git ls-files 'configs/claude/skills/*/tests/test_*.py' ':!configs/claude/skills/tsuzuri/tests/test_sample.py' |
-            while IFS= read -r test; do
-              echo "== $test"
-              python3 -m unittest discover -s "$(dirname "$test")" -p "$(basename "$test")" </dev/null
-            done
+          tests="$(git ls-files 'configs/claude/skills/*/tests/test_*.py' ':!configs/claude/skills/tsuzuri/tests/test_sample.py')"
+          if [[ -z "$tests" ]]; then
+            echo "no skill tests found"
+            exit 1
+          fi
+          while IFS= read -r test; do
+            echo "== $test"
+            python3 -m unittest discover -s "$(dirname "$test")" -p "$(basename "$test")" </dev/null
+          done <<<"$tests"

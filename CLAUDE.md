@@ -33,7 +33,7 @@ HOOK_BASH=/bin/bash bash configs/claude/hooks/test-pretooluse-validate-command.s
 ```
 
 CI runs on every same-repo PR (fork PRs are skipped by design):
-- `.github/workflows/hooks-test.yml` — the hook suites on bash 5 and on bash 3.2 (a `bash:3.2` container on ubuntu, so BSD userland is not covered; run the `HOOK_BASH=/bin/bash` command on macOS for that)
+- `.github/workflows/hooks-test.yml` — the hook suites on bash 5 and on bash 3.2 (a `bash:3.2` container on ubuntu), plus a macOS job for BSD userland and Apple's `/bin/bash` that is not meant to be a required check (macOS runners are sometimes never allocated)
 - `.github/workflows/scripts-check.yml` — runs `install.sh` into an empty `HOME` (the macOS branch only, on ubuntu), and checks the skill scripts (`shellcheck -S error`, `py_compile`, their `tests/`)
 
 Neither workflow has a `paths` filter: a required status check that never reports blocks the merge.
