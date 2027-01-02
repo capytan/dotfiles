@@ -711,6 +711,8 @@ git push origin --delete foo
 git push origin :foo
 git push origin :refs/heads/foo
 git push -q origin :foo
+git push origin foo -d
+git -C ../x push origin foo -d
 git -C ../x push origin :foo
 git push --force
 git push origin feat/foo --force
@@ -830,6 +832,8 @@ git -C ../x stash list
 git push -u origin feature
 git push origin fix/my-feature
 git push origin HEAD:foo
+git push origin feature-d
+git push origin fix/add-d
 git push origin 0123abc:refs/heads/foo
 git commit -m 'docs: push --force and reset --hard'
 git reset HEAD~1
