@@ -68,6 +68,7 @@ jobs:
         run: |
           git ls-files -z 'configs/claude/skills/*.sh' | xargs -0 shellcheck -S error
           git ls-files -z 'configs/claude/skills/*.py' | xargs -0 python3 -m py_compile
+          git ls-files -z 'configs/claude/skills/*.cjs' | xargs -0 -n 1 node --check
 
       # test_sample.py は upstream の repo にある app/sample/make_sample.py を読む。
       # gh skill が入れるのはスキルのディレクトリだけなので、ここでは動かない
@@ -82,3 +83,12 @@ jobs:
             echo "== $test"
             python3 -m unittest discover -s "$(dirname "$test")" -p "$(basename "$test")" </dev/null
           done <<<"$tests"
+
+      - name: Run skill tests (.cjs)
+        run: |
+          tests="$(git ls-files 'configs/claude/skills/*.test.cjs')"
+          if [[ -z "$tests" ]]; then
+            echo "no .cjs skill tests found"
+            exit 1
+          fi
+          xargs node --test <<<"$tests"
