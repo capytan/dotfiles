@@ -32,12 +32,11 @@ bash configs/claude/hooks/test-worktree-git-wt.sh                      # Worktre
 HOOK_BASH=/bin/bash bash configs/claude/hooks/test-pretooluse-validate-command.sh   # Same, under macOS bash 3.2
 ```
 
-CI (`.github/workflows/hooks-test.yml`) runs the hook suites on bash 5 and bash 3.2, only for same-repo PRs (fork PRs are skipped by design) that touch:
-- `configs/claude/hooks/**`
-- `configs/claude/settings.json` — the suite checks its `Read()`/`Edit()` rules against the sensitive-path table
-- the workflow file itself
+CI runs on every same-repo PR (fork PRs are skipped by design):
+- `.github/workflows/hooks-test.yml` — the hook suites on bash 5 and on bash 3.2 (a `bash:3.2` container on ubuntu), plus a macOS job for BSD userland and Apple's `/bin/bash` that is not meant to be a required check (macOS runners are sometimes never allocated)
+- `.github/workflows/scripts-check.yml` — runs `install.sh` into an empty `HOME` (the macOS branch only, on ubuntu), and checks the skill scripts (`shellcheck -S error`, `py_compile`, their `tests/`)
 
-Hook-adjacent changes outside those paths (`setup-claude.sh`, `.claude/rules/claude-config.md`) get no CI run — run the suite locally for those.
+Neither workflow has a `paths` filter: a required status check that never reports blocks the merge.
 
 ## Non-Obvious Patterns
 
