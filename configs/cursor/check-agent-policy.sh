@@ -8,7 +8,8 @@ permissions=configs/cursor/permissions.json
 
 fail=0
 check() {
-  jq -e "$2" "$1" >/dev/null || { echo "$1: $3" >&2; fail=1; }
+  # jq -e の exit code は最後の値だけで決まるので、-s で値が 1 つだけであることも検査する
+  jq -es "length == 1 and (.[0] | ($2))" "$1" >/dev/null || { echo "$1: $3" >&2; fail=1; }
 }
 
 # Cursor は JSONC も読むが、jq で検査できるようにコメントを書かない
@@ -17,8 +18,9 @@ check "$permissions" . "not valid JSON"
 check "$sandbox" '.networkPolicy.default == "deny" and .readBoundary == "workspace"' \
   "networkPolicy.default must be deny and readBoundary workspace"
 # type が insecure_none だと sandbox が丸ごと無効になる
-check "$sandbox" '.type == "workspace_readwrite" and keys == ["networkPolicy", "readBoundary", "type"]' \
-  "type must be workspace_readwrite, with no keys besides networkPolicy and readBoundary"
+check "$sandbox" '.type == "workspace_readwrite" and keys == ["networkPolicy", "readBoundary", "type"]
+  and (.networkPolicy | keys == ["allow", "default"] and (.allow | type == "array"))' \
+  "type must be workspace_readwrite, with no unknown keys and networkPolicy.allow an array"
 # ワイルドカードや CIDR は 1 行でホストを束ねて許すので、ホスト名を 1 つずつ書かせる
 check "$sandbox" 'all(.networkPolicy.allow[]; test("^([a-z0-9-]+\\.)+[a-z][a-z0-9-]*\\z"))' \
   "networkPolicy.allow entries must be exact hostnames"
