@@ -20,7 +20,7 @@ rules/ checks:
 
 Skill checks:
 - SIMPLE: 0–1 skills is fine.
-- ALL tiers: If skills exist, descriptions should be in the third person and say what the skill does and when to use it (triggers). The listing truncates `description` + `when_to_use` at 1,536 characters.
+- ALL tiers: If skills exist, descriptions should be in the third person and say what the skill does and when to use it (triggers). The listing truncates `description` + `when_to_use` at 1,536 characters. `desc_chars` in SKILL INVENTORY is the length of `description` alone.
 - STANDARD+: Low-frequency skills may use `disable-model-invocation: true`, but Claude Code plugin skills should not rely on it until upstream invocation bugs are fixed.
 
 MEMORY.md checks, STANDARD+:
@@ -34,7 +34,9 @@ AGENTS.md checks, COMPLEX multi-module only:
 - Ensure it explains when to consult each AGENTS.md, not just links
 
 MCP token cost, ALL tiers:
-- Count MCP servers and estimate token overhead, ~200 tokens/tool and ~25 tools/server
+- Take the server count from `servers(N)` in the MCP section and estimate token overhead, ~200 tokens/tool and ~25 tools/server. `N` leaves out rejected and disabled servers; plugin, connector, and managed servers are not in the dump
+- A source in the MCP section reading `(cannot load: ...)`, `(empty file)`, or `(unexpected type ...)` is a broken config to report. The count is then incomplete, not zero. `(no file)` is normal
+- Flag servers with an `(invalid ...)` type, and `mcpServers` written in a settings file, which Claude Code ignores
 - If estimated MCP tokens >10% of 200K context, flag context pressure
 - If >6 servers, flag as HIGH: likely exceeding 12.5% context overhead
 - Flag too-narrow filesystem allowlists when `~/.claude/projects/.../tool-results` denials indicate breakage
