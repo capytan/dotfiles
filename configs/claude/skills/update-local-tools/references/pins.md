@@ -21,7 +21,7 @@ dotfiles には、mise も brew も上げないバージョンがある。`colle
 
 `check.sh` が advisory（action は `actions` の ecosystem も）と compare を取る。gitleaks・Neovim・safe-chain は asset を落として digest と attestation を見る。action は commit の SHA で固定するので署名は見ない。
 
-- action は、`collect.sh` が記録した `今の SHA` と `候補の SHA` を比べる。`action.yml`、`dist/`、`Dockerfile` の変更は action が実行するコードなので読む
+- action は、`collect.sh` が記録した `今の SHA` と `候補の SHA` を比べる。どのファイルを実行するかは action ごとに違うので、compare の全文にある全ファイルの patch を読む
 - `差し替えの疑い`（asset の `updated_at` が `published_at` より後）か、`uploader` が前の版と違うときは要判断
 - `付け替えの疑い`（候補の tag の commit が Release の公開より後）は、止めて報告する
 

@@ -111,7 +111,7 @@ bash ~/.claude/skills/update-local-tools/scripts/check.sh
 - 候補ごとに advisory（repo と ecosystem）、署名・checksum（uv・mise 本体と precompiled の gh の拡張は asset を落として attestation と digest を照合、uv tool は PyPI の provenance）、compare の危険箇所（危険なファイル、SHA で固定していない `uses:`、workflow の危険な行）を `$OUT/check.md`（2 回目からは `check-2.md`、`check-3.md`。前の結果は残る）に書く。表示は候補ごとの 1 行の要約（advisory の件数、署名、SHA で固定していない `uses:` の件数、失敗）だけなので、判定に使う節は最後に表示される「全文」のファイルを Read で読む。compare の全文は `$OUT/compare/<名前>.txt`（2 回目からは `compare-2/`、`compare-3/`）に残る
 - 要約の行の末尾に `advisory=… 差分=…` が出る。値は `確認済み`（advisory は `確認済み（OSV）` と `確認済み（OSV、候補版は未確認）` もある。後者は入っているバージョンだけを OSV で調べた結果）、`確認不可`（引き先が無い）、`取得失敗`（rate limit などで引けなかった）、`未実施`（`差分=未実施` の候補を見送りから外すときは `check.sh --full <名前>` で取る）。この行が無い候補は `確認の記録なし` と出る
 - brew 以外で、168 時間未満かつ脆弱性の印が無い候補は advisory だけを出す。advisory を読んで現行版が影響を受けると分かった候補は、`bash ~/.claude/skills/update-local-tools/scripts/check.sh --full <名前> ...` で 2-3・2-4 も取る
-- cask と第三者 tap の formula は、tap のファイルの差分（url のホスト、sha256、install の変更）を読む。action は `action.yml` と `dist/` の変更を読む
+- cask と第三者 tap の formula は、tap のファイルの差分（url のホスト、sha256、install の変更）を読む。action は全ファイルの変更を読む
 - script は判定しない。現行版・候補版が `vulnerable_version_range` に入るか、差分に説明のつかない変更が無いかは、出力と compare の全文を読んで決める。tag が見つからない・repo が分からない候補は、手で探して `compare-risky.sh` を呼ぶか「コード確認不可」と書く
 - 報道の確認（2-2 の WebSearch）は自分で行う。WebSearch は承認が出ないので、サブエージェントに分けない（エージェントごとに sandbox の外のコマンドの判定が要るため）
 
@@ -140,7 +140,7 @@ gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghs
 
 - 現在の版・候補の版がそれぞれ `vulnerable_version_range` に入るかを見る。現行版が影響を受けるなら修正版の例外ルールを適用する（homebrew/core の formula は経過時間で見送らないので要らない）
 - ecosystem は uv tool が `pip`、mise の npm backend が `npm`、Go で書かれた gh の拡張が `go`
-- WebSearch で `<tool> <version> compromised OR malicious OR "supply chain"` を調べる。出典が 1 つしかない主張や、版の合わない記事は「未確認」として表の注記に書く
+- WebSearch で `<tool> <version> compromised OR malicious OR "supply chain"` を調べる。出典が 1 つしかない主張や、版の合わない記事は「未確認」として表の注記に書く。WebSearch が使えず調べられなければ要判断
 
 #### 2-3. 署名・checksum
 
@@ -157,7 +157,15 @@ gh api 'advisories?ecosystem=pip&affects=<name>&per_page=10' --jq '.[] | "\(.ghs
 | zeno.zsh、gh の拡張（script） | 署名は無い。表には「署名なし（commit で固定）」 |
 | 固定したバージョン | `pins.md` の「手順 2」 |
 
-「署名なし（checksum のみ）」と「署名なし（registry の hash のみ）」は、上の署名の無い物として扱う（インストール時に hash が照合される）。「署名なし（checksum の定義も無い）」は要判断。「署名の情報が取れない」は `check.sh <名前>` でやり直し、それでも取れなければ要判断。「attestation: なし」は、asset の digest か checksums が一致すれば「署名なし（checksum 一致）」とし、不一致は見送る
+署名は `check.sh` の出力を次の表で判定する。表に無い出力は要判断。
+
+| 出力 | 署名の判定 |
+|---|---|
+| `検証が通った`、`provenance あり`、`mise が検証`、`bottle attestation`、`cask の sha256`、`formula の sha256`、`署名なし（checksum のみ・registry の hash のみ・commit で固定・commit の SHA で固定）` | 確認できた |
+| `なし（前の版 X にも無い）` | asset の digest か checksums が一致すれば「署名なし（checksum 一致）」で確認できた（uv tool の `provenance なし` はそのまま確認できた） |
+| `なし（uv と mise の本体は見送り）`、`通らない`、digest か checksums の `不一致` | 見送り |
+| `前の版 X にはある`、`前の版 X を確かめられない`、`署名なし（checksum の定義も無い）`、`checksum なし`、`sha256 :no_check` | 要判断 |
+| `署名を確認できない`、`差し替えの確認ができない`、`署名の情報が取れない` | `check.sh <名前>` でやり直し、それでも出れば要判断 |
 
 一時ディレクトリは `mktemp -d` で作り、検証が終わったらファイルを消してから `rmdir` する。落とした成果物は実行しない。
 
@@ -176,7 +184,8 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 - 難読化・base64（長い base64 文字列、`eval`、`exec(`、`\x` の羅列）
 
 - script は、変更ファイルの一覧と、workflow と `.goreleaser.yml` の差分のうち上の危険箇所に当たる行を出す
-- 差分が大きい（数千 commit、300 ファイル超）ときは上の危険箇所だけを読み、表に「危険箇所のみ確認」と書く
+- action、script の gh の拡張、zeno.zsh は repo のファイルがそのまま実行される。`check.sh` が全ファイルの patch を compare の全文に出すので、全部読む（手で回すときは `compare-risky.sh` の 4 番目の引数に `all`）
+- 変更ファイルが 300 件以上、patch が返らないファイルがある、候補が今の commit から進んだ commit でない、のどれかは `check.sh` が `差分=確認不可` にする。読めた範囲の結果を表に書き、判定は下の表に従う
 - ソース非公開（1password-cli、cursor など）や upstream の repo が分からないものは「コード確認不可」と書く
 - brew の revision だけの更新は `brew.md`、gh の拡張と zeno.zsh のコード確認はそれぞれ `gh-extension.md`・`zeno.md` の「手順 2-4」に従う
 
@@ -184,9 +193,9 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 
 | 判定 | 条件 |
 |---|---|
-| 更新可 | 168 時間以上（homebrew/core の formula は、巻き込み依存を含めて経過時間を問わない）、要約に `advisory=確認済み` と `差分=確認済み` がある（確認不可の扱いは下の 2 つの表）、候補版に advisory なし、報道なし、署名の検証が通る（または仕組み上検証される。署名の無い物は checksum が合うか commit で固定できればよい）、危険箇所に異常なし |
+| 更新可 | 次をすべて示せる。168 時間以上（homebrew/core の formula は、巻き込み依存を含めて経過時間を問わない）、要約に `advisory=確認済み` と `差分=確認済み` がある（例外は下の表）、候補版に advisory なし、報道を調べて無い、署名が上の表で「確認できた」、差分を読んで異常なし。1 つでも示せない候補は、見送りの条件を満たさなければ要判断 |
 | 見送り | 168 時間未満（brew の候補と修正版の例外を除く）、印 `公開時刻不明`・`公開時刻不明の依存`、候補版に advisory がある、侵害報道がある、署名が通らない、危険箇所に説明のつかない変更がある |
-| 要判断 | 修正版の例外、168 時間未満の cask と第三者 tap の formula（巻き込み依存を含む）、下の表で要判断になるもの、168 時間未満で差分を確認できない自分で入れた homebrew/core の formula、メジャー跨ぎ、壊れた uv tool の直し、コード確認不可の cask、references が要判断とした印（gh の拡張と zeno.zsh の `基準が 168 時間未満`・force push、gh の拡張の `差し替え`・`checksum なし`・`種類が変わる`、固定したバージョンの `差し替えの疑い`・`付け替えの疑い`、`署名なし（checksum の定義も無い）`、`署名の情報が取れない`） |
+| 要判断 | 修正版の例外、168 時間未満の cask と第三者 tap の formula（巻き込み依存を含む）、署名の表と下の表で要判断になるもの、メジャー跨ぎ、壊れた uv tool の直し、uv 管理の Python のビルドの attestation が 0 件か引けないもの、印 `基準が 168 時間未満`・`別の系統`・`前後を判定できない`・`上流の main に載っていない`（zeno.zsh の force push）・`差し替え`・`差し替えの疑い`・`付け替えの疑い`・`checksum なし`・`種類が変わる` |
 
 複数の行に当てはまる候補は、見送り、要判断、更新可の順で先のものにする。
 
@@ -196,26 +205,14 @@ bash "${SKILL_DIR:?}/scripts/compare-risky.sh" <o>/<r> <cur_tag> <new_tag>
 
 `取得失敗` と `確認の記録なし` の候補は更新可にしない。rate limit と認証エラーはエラー処理の表に従って止める。ほかの失敗は `check.sh <名前>` でやり直し（OSV の取得の失敗は `brew-collect.sh` と `collect.sh` からやり直す）、それでも失敗すれば要判断にする（取得の失敗を理由に見送りにはしない）。
 
-advisory を確認できない（`advisory=確認不可`。GitHub の repo が無く、OSV でも調べられない）ときは次のとおり。
+advisory か差分を確認できない（`advisory=確認不可`・`確認済み（OSV、候補版は未確認）`、`差分=確認不可`）ときは次のとおり。
 
 | 対象 | 判定 |
 |---|---|
-| 自分で入れていない homebrew/core の依存（dependents を含む） | 経過時間に関係なく、ほかの条件が通れば更新可。依存も親も止めない。表の advisory 列に「確認不可」と書き、表の下に、名前と「advisory は未確認」を書く |
-| 上以外で 168 時間未満（自分で入れた formula など） | 要判断。表の advisory 列に「確認不可」と書く |
-| 上以外で 168 時間以上 | ほかの条件が通れば更新可。表の下に書く |
+| 自分で入れていない homebrew/core の依存（dependents を含む） | ほかの条件が通れば更新可。依存も親も止めない。表の下に、名前、版、経過時間、確認できない理由を書く |
+| 上以外（自分で入れた formula、cask、第三者 tap の formula、uv tool、mise のツールなど） | 要判断。表の該当の列に「確認不可」と書く |
 
-自分で入れていない homebrew/core の依存が `advisory=確認済み（OSV、候補版は未確認）` でも、それだけでは更新も親も止めない。表の下に、名前と「候補のバージョンの脆弱性は未確認」を書く。自分で入れた formula は差分で判定し（`差分=確認済み` ならほかの条件で決め、確認不可なら下の表に従う）、同じく表の下に書く。
-
-差分を確認できない（upstream が GitHub に無い、tag が見つからない、compare が失敗、新しく入る依存で比べる版が無い）ときは次のとおり。
-
-| 対象 | 判定 |
-|---|---|
-| homebrew/core の巻き込み依存 | ほかの条件が通れば更新可。差分を理由に親の判定は変えない。表の下に、名前、版、経過時間、確認できない理由を書く |
-| 自分で入れた homebrew/core の formula | 168 時間未満なら要判断。168 時間以上ならほかの条件が通れば更新可とし、同じく表の下に書く |
-| cask | 要判断 |
-| 上のどれでもないもの（第三者 tap の formula、uv tool、mise のツールなど） | 168 時間以上でほかの条件が通れば更新可。表の下に書く |
-
-`差分=確認不可` でも、手で `compare-risky.sh` を通して差分を読めた候補は確認済みとして扱い、表のコード確認の列に「手で確認」と書く。
+`差分=確認不可` を「手で確認」にできるのは、`check.sh` が tag か repo を見つけられなかった候補で、正しい tag と repo を確かめて `compare-risky.sh` の出力を読めたときだけ。cask と第三者 tap の formula は、tap の差分も読めたときに限る。確認できたものは確認済みとして扱い、表のコード確認の列に「手で確認」と書く。
 
 ### 手順 3: 表を示して承認を得る
 
@@ -262,16 +259,15 @@ git -C ~/dotfiles worktree add -b "$br" "$WT" origin/main
 | brew formula | `HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_VERIFY_ATTESTATIONS=1 brew upgrade --formula <names>` |
 | brew cask | `HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --cask <names>` |
 | uv tool の前準備（安定版の Python） | `uv.md` の「手順 4: uv tool の Python をそろえる」を参照 |
-| uv tool（メジャー内の更新） | `uv tool upgrade <name> --managed-python --python <PYVER> --exclude-newer <cutoff>` |
-| 印 `== 固定` の uv tool | `uv tool upgrade` は上げないので、`uv tool install '<name>>=<cand>,<<候補の次のメジャー>' --managed-python --python <PYVER> --exclude-newer <cutoff>`（`uv.md` の「手順 4」） |
-| uv tool（メジャー内に固定したい） | `uv tool install '<name>>=<cur>,<<next_major>' --managed-python --python <PYVER> --exclude-newer <cutoff>` |
-| uv tool の印 `メジャー跨ぎ` の行 | `uv tool install '<name>>=<cand>,<<cand の次のメジャー>' --managed-python --python <PYVER> --exclude-newer <cutoff>` |
-| 壊れた uv tool、印 `mise の Python` の uv tool | `uv tool install '<name>>=<cur>,<<next_major>' --reinstall --managed-python --python <PYVER> --exclude-newer <cutoff>`。receipt の index が uv の設定と違うときは `--default-index <url>` を付ける |
+| uv tool（印 `== 固定`、`メジャー跨ぎ` の行も） | `uv tool install '<name>==<cand>' --managed-python --python <PYVER> --exclude-newer <cutoff>` |
+| 壊れた uv tool、印 `mise の Python` の uv tool | `uv tool install '<name>==<cand>' --reinstall --managed-python --python <PYVER> --exclude-newer <cutoff>`。receipt の index が uv の設定と違うときは `--default-index <url>` を付ける |
 | gh の拡張 | 今のディレクトリを外に移してから `gh extension install <o>/<r> --pin <tag か sha>`（拡張ごと）。コマンド、確かめ方と失敗時は `gh-extension.md` の「手順 4」 |
 | zeno.zsh | `git -C ~/.local/share/zeno checkout --quiet --detach <cand>` が通ってから、`$WT/install.sh` の `ZENO_COMMIT` を `cand` の 40 桁の sha に Edit で書き換える（checkout が失敗したら書き換えずに止める） |
 | 固定したバージョン | `pins.md` の「手順 4」 |
 
 - `<cutoff>` は `collect.sh` の先頭の「168 時間前」の時刻をそのまま渡す。`"7 days"` だと、承認を待つ間に 168 時間を超えた版が、確認しないまま入る
+- uv tool は確認したバージョンを `==` で入れる。範囲の指定や `uv tool upgrade` は、post リリースや次のメジャーなど確認していないバージョンを入れることがある
+- `uv tool install` は指定し直したものだけを入れる。先に `$(uv tool dir)/<name>/uv-receipt.toml` の `requirements` を読み、tool の `extras` は `'<name>[<extra>]==<cand>'` に、2 件目以降は `--with <指定>` に引き継ぐ
 - uv tool の呼び方は `uv.md` の「手順 4」に従う。mise の config の書き換えと推移的な依存の扱いは `mise.md` の「手順 4」に従う
 
 ### 手順 5: worktree で commit、push、PR と報告

@@ -52,7 +52,7 @@ gh attestation verify "$d/<asset の名前>" --repo <o>/<r>
 rm "$d"/*; rmdir "$d"
 ```
 
-- `gh attestation verify` が通れば「attestation あり」。404 なら「署名なし（checksum 一致）」と書き、asset の sha256 が checksums のファイルと API の `digest` に合うかを見る。checksums も `digest` も同じ Release の物なので、壊れていないことは分かるが、Release ごと差し替えられたら分からない。差し替えは次の項で見る
+- `gh attestation verify` が通れば「attestation あり」。404 なら、前の版の asset にも attestation が無いことを確かめる（あれば要判断）。無ければ「署名なし（checksum 一致）」と書き、asset の sha256 が checksums のファイルと API の `digest` に合うかを見る。checksums も `digest` も同じ Release の物なので、壊れていないことは分かるが、Release ごと差し替えられたら分からない。差し替えは次の項で見る
 - `digest` が `null`（GitHub が asset の digest を出す前の Release）なら checksums のファイルだけで照合し、checksums のファイルも無ければ「署名なし（checksum なし）」と書き、印 `checksum なし` を付けて要判断にする
 - asset の `updated_at` が `published_at` より後（公開のあとに差し替えた）か、`uploader` が前の版の Release と違う（普段は `github-actions[bot]` など）なら、印 `差し替え` を付けて要判断にする。`immutable` が false の Release は公開のあとも asset を差し替えられる
 - arm64 の macOS では、gh が落としたバイナリに ad-hoc の署名をかけ直す（`codesign --sign - --force`）ので、入っているファイルの sha256 は asset の `digest` と合わない。照合は落とした asset で行い、入っているファイルでは行わない

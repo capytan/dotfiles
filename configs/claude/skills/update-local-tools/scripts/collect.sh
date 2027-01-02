@@ -55,7 +55,7 @@ pick_candidate() {
 pypi_candidate() {
   local name=$1 cur=$2
   curl -sf "https://pypi.org/pypi/$name/json" |
-    jq -r '.releases | to_entries[] | select(.value|length>0) | select(.key|test("^[0-9]+(\\.[0-9]+)*$")) | "\(.key) \(.value|map(.upload_time_iso_8601)|min)"' > "$OUT/pypi-$name.txt" || return 1
+    jq -r '.releases | to_entries[] | select(any(.value[]; .yanked|not)) | select(.key|test("^[0-9]+(\\.[0-9]+)*$")) | "\(.key) \(.value|map(.upload_time_iso_8601)|min)"' > "$OUT/pypi-$name.txt" || return 1
   pick_candidate "$name" "$cur" < "$OUT/pypi-$name.txt"
 }
 

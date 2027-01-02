@@ -32,21 +32,27 @@ NAMES=("$@")
 query_advisories() {
   local out
   if out=$(gh api "$1" --jq "$2" 2>&1); then
-    [ -z "$out" ] || head -10 <<< "$out"
-    [ -n "$ADV" ] || ADV=確認済み
+    [ -z "$out" ] || echo "$out"
+    if [ "$(grep -c '^- ' <<< "$out")" -ge 100 ]; then
+      echo "advisory が 100 件以上で、全部は取れていない"
+      [ "$ADV" = 取得失敗 ] || ADV=確認不可
+    else
+      [ -n "$ADV" ] || ADV=確認済み
+    fi
   else
+    # 引き先が 1 つでも欠けたら、ほかが取れても確認済みにしない。
     echo "advisory が取れない: $(tail -1 <<< "$out")"
-    if [[ "$out" != *"HTTP 404"* ]]; then ADV=取得失敗; fi
+    if [[ "$out" != *"HTTP 404"* ]]; then ADV=取得失敗; elif [ "$ADV" != 取得失敗 ]; then ADV=確認不可; fi
   fi
 }
 
 repo_advisories() {
-  query_advisories "repos/$1/security-advisories?per_page=10" \
+  query_advisories "repos/$1/security-advisories?per_page=100" \
     '.[] | "- \(.ghsa_id) \(.severity) \(.published_at[0:10]) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.patched_versions)")|join("; ")) — \(.summary)"'
 }
 
 eco_advisories() {
-  query_advisories "advisories?ecosystem=$1&affects=$2&per_page=10" \
+  query_advisories "advisories?ecosystem=$1&affects=$2&per_page=100" \
     '.[] | "- \(.ghsa_id) \(.severity) \(.type) \(.vulnerabilities|map("\(.vulnerable_version_range) patched=\(.first_patched_version // .patched_versions)")|join("; ")) — \(.summary)"'
 }
 
@@ -124,8 +130,16 @@ brew_diff() {
   fi
   if [[ "$marks" != *'revision だけ'* ]]; then
     if [[ "$repo" == */* ]] && [[ "$repo" != homebrew/* ]]; then
-      [[ "$url" == *github.com* ]] || echo "url が GitHub でないので、$repo が配る物のソースかは分からない"
       compare_versions "$repo" "$name" "${cur%%_*}" "${cand%%_*}" "${name##*/}"
+      if [[ "$url" != *github.com* ]]; then
+        # core の url は Homebrew の review を通るが、cask と第三者 tap の url は確認した repo と結び付かない。
+        if [ -n "$core" ]; then
+          echo "url が GitHub でないので、$repo が配る物のソースかは分からない"
+        else
+          [ "$DIFF" != 確認済み ] || DIFF=""
+          echo "コード確認不可: url が GitHub でないので、$repo が配る物のソースかは分からない"
+        fi
+      fi
     else
       echo "upstream が GitHub に無い。upstream のコード確認不可"
     fi
@@ -166,21 +180,34 @@ compare_versions() {
   fi
 }
 
+# 5 番目の引数の all は、repo のファイルをそのまま実行するもの（action、script の拡張、zeno）に付ける。
 show_compare() {
-  local repo=$1 cur=$2 new=$3 name=$4 f="$COMPARE/${4//\//_}.txt"
-  if ! bash "$SCRIPTS/compare-risky.sh" "$repo" "$cur" "$new" > "$f" 2>&1; then
+  local repo=$1 cur=$2 new=$3 name=$4 mode=${5:-risky} f="$COMPARE/${4//\//_}.txt"
+  if ! bash "$SCRIPTS/compare-risky.sh" "$repo" "$cur" "$new" "$mode" > "$f" 2>&1; then
     grep -q 'HTTP 404' "$f" || DIFF=取得失敗
     echo "compare が失敗（$cur...${new}）: $(tail -1 "$f")"
     return
   fi
   DIFF=確認済み
-  local nfiles
-  nfiles=$(awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" | grep -c .)
-  echo "変更ファイル $nfiles 件$( [ "$nfiles" -ge 300 ] && echo '（上限の 300 件。危険箇所のみ確認になる）')。危険箇所に当たるファイル:"
-  awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" |
-    grep -E '(^|/)(action\.ya?ml$|Dockerfile$|\.github/workflows/|\.goreleaser\.ya?ml$|build\.rs$|setup\.py$|install[^/]*\.sh$|Makefile|configure(\.ac)?$|package\.json$|Cargo\.toml$|go\.mod$|pyproject\.toml$|requirements[^/]*\.txt$)' |
-    sed 's/^/  - /' | head -40
-  awk '/^## files/{on=1;next} /^## /{on=0} on' "$f" | grep -E '^dist/' | head -20 | sed 's/^/  - /'
+  local files nfiles nopatch why=""
+  files=$(awk '/^## files/{on=1;next} /^## /{on=0} on' "$f")
+  nfiles=$(grep -c . <<< "$files")
+  nopatch=$(awk '/^## nopatch/{on=1;next} /^## /{on=0} on' "$f" | paste -sd' ' -)
+  [ "$nfiles" -gt 0 ] || why="変更ファイルが 0 件"
+  [ "$nfiles" -lt 300 ] || why="変更ファイルが上限の 300 件で、全部は取れていない"
+  [ -z "$nopatch" ] || why="${why:+${why}、}patch が返らないファイルがある: $nopatch"
+  if [ -n "$why" ]; then DIFF=""; echo "コード確認不可: $why"; fi
+  if [ "$mode" = all ]; then
+    echo "変更ファイル $nfiles 件:"
+    sed 's/^/  - /' <<< "$files"
+    echo "action.yml の差分:"
+    awk '/^## patches/{on=1;next} /^## /{on=0} on && /^=== /{show=($0 ~ /(^=== |\/)action\.ya?ml（/)} on && show' "$f" | sed 's/^/    /'
+  else
+    echo "変更ファイル $nfiles 件。危険箇所に当たるファイル:"
+    grep -E '(^|/)(action\.ya?ml$|Dockerfile$|\.github/workflows/|\.goreleaser\.ya?ml$|build\.rs$|setup\.py$|install[^/]*\.sh$|Makefile|configure(\.ac)?$|package\.json$|Cargo\.toml$|go\.mod$|pyproject\.toml$|requirements[^/]*\.txt$)' <<< "$files" |
+      sed 's/^/  - /' | head -40
+    grep -E '^dist/' <<< "$files" | head -20 | sed 's/^/  - /'
+  fi
   echo "SHA で固定していない uses:（追加行）"
   awk '/^## workflows/{on=1;next} on' "$f" | grep -E '^\+.*uses: ' | grep -vE '@[0-9a-f]{40}|uses: *(\./|\$/)' | sed -E 's/^\+ *(- )?/  /' | sort -u | head -20
   echo "workflow の差分のうち危険箇所に当たる行（uses: 以外、重複を除く）:"
@@ -189,29 +216,67 @@ show_compare() {
   echo "（全文: ${f}）"
 }
 
+# 今の commit から進んだ commit でなければ、compare は今との違いを全部は示さない。
+compare_pinned() {
+  local repo=$1 cur=$2 cand=$3 label=$4 where
+  if ! where=$(bash "$SCRIPTS/tip-status.sh" "$repo" "$cur" "$cand" 2>&1); then
+    DIFF=取得失敗; echo "コード確認不可: 候補の位置を判定できない（$(tail -1 <<< "$where")）"; return
+  fi
+  echo "今の SHA $cur → 候補の SHA ${cand}（${where}）"
+  show_compare "$repo" "$cur" "$cand" "$label" all
+  if [ "$where" != 候補あり ]; then DIFF=""; echo "コード確認不可: 候補の位置が「${where}」"; fi
+}
+
 compare_action() {
-  local name=$1 repo=$2 marks=$3 cur_sha cand_sha where
+  local name=$1 repo=$2 marks=$3 cur_sha cand_sha
   cur_sha=$(sed -nE 's/.*今の SHA=([0-9a-f]{40}).*/\1/p' <<< "$marks")
   cand_sha=$(sed -nE 's/.*候補の SHA=([0-9a-f]{40}).*/\1/p' <<< "$marks")
   if [ -z "$cur_sha" ] || [ -z "$cand_sha" ]; then echo "SHA の記録が無いのでコード確認不可"; return; fi
-  where=$(bash "$SCRIPTS/tip-status.sh" "$repo" "$cur_sha" "$cand_sha" 2>&1) || where="判定できない"
-  echo "今の SHA $cur_sha → 候補の SHA ${cand_sha}（${where}）"
-  show_compare "$repo" "$cur_sha" "$cand_sha" "${name#pin:}-${cand_sha:0:8}"
+  compare_pinned "$repo" "$cur_sha" "$cand_sha" "${name#pin:}-${cand_sha:0:8}"
 }
 
+# 出力は yes、none、unknown のどれか。
+attestation_of() {
+  case "$(gh api "repos/$1/attestations/sha256:$2" --jq '.attestations | length' 2>&1)" in
+    0|*"HTTP 404"*) echo none ;;
+    ""|*[!0-9]*) echo unknown ;;
+    *) echo yes ;;
+  esac
+}
+
+prev_attestation() {
+  local repo=$1 prev=$2 pat=$3 list dg n res=unknown
+  list=$(gh api "repos/$repo/releases/tags/$prev" --jq '.assets[] | "\(.digest // "null") \(.name)"' 2>/dev/null) || { echo unknown; return; }
+  while read -r dg n; do
+    case "$n" in *checksums*|*.sha256) continue ;; esac
+    [[ "$n" == $pat ]] || continue
+    [ "$dg" != null ] || { echo unknown; return; }
+    case "$(attestation_of "$repo" "${dg#sha256:}")" in
+      yes) echo yes; return ;;
+      none) res=none ;;
+      *) echo unknown; return ;;
+    esac
+  done <<< "$list"
+  echo "$res"
+}
+
+# 4・5 番目の引数（前の版の tag と asset の名前）を渡さないのは uv と mise の本体で、attestation が無ければ見送る。
 attest_release_asset() {
-  local repo=$1 tag=$2 pat=$3 d a
-  d=$(mktemp -d) || { echo "一時ディレクトリを作れない"; return; }
+  local repo=$1 tag=$2 pat=$3 prev=${4:-} prevpat=${5:-} d a n=0
+  d=$(mktemp -d) || { echo "署名を確認できない: 一時ディレクトリを作れない"; return; }
   if ! gh release download "$tag" -R "$repo" -p "$pat" -p '*checksums*' -p '*.sha256' -D "$d" >/dev/null 2>&1; then
-    echo "asset を落とせない（${pat}）"; rm -f "$d"/*; rmdir "$d"; return
+    echo "署名を確認できない: asset を落とせない（${pat}）"; rm -f "$d"/*; rmdir "$d"; return
   fi
   for a in "$d"/*; do
     case "$a" in *checksums*|*.sha256) continue ;; esac
-    local sum digest
+    [ -f "$a" ] || continue
+    n=$((n+1))
+    local sum digest state
     sum=$(shasum -a 256 "$a" | awk '{print $1}')
     # asset の名前は upstream が決めるので、jq の式に埋め込まず --arg で渡す。
     digest=$(gh api "repos/$repo/releases/tags/$tag" | jq -r --arg n "$(basename "$a")" '.assets[] | select(.name==$n) | .digest // "null"')
-    echo "- $(basename "$a"): sha256=$sum API の digest=${digest#sha256:} $( [ "${digest#sha256:}" = "$sum" ] && echo 一致 || echo 不一致か無し)"
+    case "${digest#sha256:}" in "$sum") state=一致 ;; ""|null) state=無し ;; *) state=不一致 ;; esac
+    echo "- $(basename "$a"): sha256=$sum API の digest=${digest#sha256:} $state"
     local sums
     sums=$(find "$d" -maxdepth 1 \( -name '*checksums*' -o -name '*.sha256' \) -type f)
     if [ -n "$sums" ]; then
@@ -222,22 +287,40 @@ attest_release_asset() {
     # 端末でないと gh attestation verify は成功の詳細を出さないので、signer は JSON から取る。
     if gh attestation verify "$a" --repo "$repo" --format json --jq '.[0].verificationResult.signature.certificate.buildSignerURI' > "$d/.attest" 2>&1; then
       echo "  attestation: 検証が通った（signer: $(head -1 "$d/.attest")）"
-    else
-      case "$(gh api "repos/$repo/attestations/sha256:$sum" --jq '.attestations | length' 2>&1)" in
-        0|*"HTTP 404"*) echo "  attestation: なし" ;;
-        *) echo "  attestation: 通らない（$(tail -1 "$d/.attest")）" ;;
-      esac
+      continue
     fi
+    case "$(attestation_of "$repo" "$sum")" in
+      yes) echo "  attestation: 通らない（$(tail -1 "$d/.attest")）" ;;
+      none)
+        if [ -z "$prev" ]; then
+          echo "  attestation: なし（uv と mise の本体は見送り）"
+        else
+          case "$(prev_attestation "$repo" "$prev" "$prevpat")" in
+            none) echo "  attestation: なし（前の版 ${prev} にも無い）" ;;
+            yes) echo "  attestation: なし（前の版 ${prev} にはある。要判断）" ;;
+            *) echo "  attestation: なし（前の版 ${prev} を確かめられない。要判断）" ;;
+          esac
+        fi ;;
+      *) echo "  署名を確認できない: attestation の有無を引けない" ;;
+    esac
   done
+  [ "$n" -gt 0 ] || echo "署名を確認できない: 落とした中に asset が無い"
   rm -f "$d"/* "$d"/.attest; rmdir "$d"
 }
 
 release_provenance() {
   # asset の差し替えの印: updated_at が published_at より後、uploader が前の版と違う。
-  local repo=$1 tag=$2 prev=$3
+  local repo=$1 tag=$2 prev=$3 out now old q='[.assets[].uploader.login] | unique | join(",")'
   gh api "repos/$repo/releases/tags/$tag" --jq '"author=\(.author.login) immutable=\(.immutable) published=\(.published_at)", (.assets[] | "  \(.name) uploader=\(.uploader.login) updated=\(.updated_at)")' 2>&1 | head -12
-  gh api "repos/$repo/releases/tags/$tag" --jq '.published_at as $p | .assets[] | select(.updated_at > $p) | "差し替えの疑い: \(.name) updated=\(.updated_at) published=\($p)"' 2>&1
-  [ -n "$prev" ] && echo "前の版（${prev}）の uploader: $(gh api "repos/$repo/releases/tags/$prev" --jq '[.assets[].uploader.login] | unique | join(",")' 2>&1)"
+  if ! out=$(gh api "repos/$repo/releases/tags/$tag" --jq '.published_at as $p | .assets[] | select(.updated_at > $p) | "差し替えの疑い: \(.name) updated=\(.updated_at) published=\($p)"' 2>&1) ||
+     ! now=$(gh api "repos/$repo/releases/tags/$tag" --jq "$q" 2>&1) ||
+     ! old=$(gh api "repos/$repo/releases/tags/$prev" --jq "$q" 2>&1); then
+    echo "差し替えの確認ができない（${prev}・${tag} の Release を引けない）"
+    return
+  fi
+  [ -z "$out" ] || echo "$out"
+  echo "前の版（${prev}）の uploader: $old"
+  [ "$now" = "$old" ] || echo "差し替えの疑い: uploader が前の版と違う（$old → ${now}）"
 }
 
 # aqua には checksum しか定義が無いツールがあるので、mise が署名を検証するかは定義の中身で分ける。
@@ -253,18 +336,36 @@ mise_signature() {
     end' 2>/dev/null || echo "署名の情報が取れない"
 }
 
-pypi_provenance() {
-  local name=$1 v=$2 file
+# 出力は「yes <ファイル> <publisher>」「none <ファイル>」「unknown <理由>」のどれか。
+pypi_attest() {
+  local name=$1 v=$2 file url p pub
   file=$(curl -sf "https://pypi.org/pypi/$name/$v/json" |
     jq -r '[.urls[] | select(.packagetype=="bdist_wheel" and (.filename|test("macosx.*arm64|py3-none-any")))] + [.urls[] | select(.packagetype=="sdist")] | .[0].filename // empty')
-  [ -z "$file" ] && { echo "PyPI のファイルが分からない"; return; }
-  local p
-  p=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/vnd.pypi.integrity.v1+json' "https://pypi.org/integrity/$name/$v/$file/provenance")
-  if [ "$p" = 200 ]; then
-    echo "provenance あり（${file}）: $(curl -s -H 'Accept: application/vnd.pypi.integrity.v1+json' "https://pypi.org/integrity/$name/$v/$file/provenance" | jq -r '[.attestation_bundles[].publisher | "\(.kind) \(.repository // "") \(.workflow // "")"] | unique | join(", ")')"
-  else
-    echo "provenance なし（HTTP ${p}。PyPI の hash のみ）: $file"
-  fi
+  [ -n "$file" ] || { echo "unknown PyPI のファイルが分からない"; return; }
+  url="https://pypi.org/integrity/$name/$v/$file/provenance"
+  p=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/vnd.pypi.integrity.v1+json' "$url")
+  case "$p" in
+    404) echo "none $file" ;;
+    200)
+      pub=$(curl -sf -H 'Accept: application/vnd.pypi.integrity.v1+json' "$url" | jq -r '[.attestation_bundles[].publisher | "\(.kind) \(.repository // "") \(.workflow // "")"] | unique | join(", ")')
+      if [ -n "$pub" ]; then echo "yes $file $pub"; else echo "unknown provenance を読めない"; fi ;;
+    *) echo "unknown provenance が取れない（HTTP ${p}）" ;;
+  esac
+}
+
+pypi_provenance() {
+  local name=$1 v=$2 prev=$3 res file pub
+  read -r res file pub <<< "$(pypi_attest "$name" "$v")"
+  case "$res" in
+    yes) echo "provenance あり（${file}）: $pub" ;;
+    none)
+      case "$(pypi_attest "$name" "$prev")" in
+        "none "*) echo "provenance なし（PyPI の hash のみ。前の版 ${prev} にも無い）: $file" ;;
+        "yes "*) echo "provenance なし（前の版 ${prev} にはある。要判断）: $file" ;;
+        *) echo "provenance なし（前の版 ${prev} を確かめられない。要判断）: $file" ;;
+      esac ;;
+    *) echo "署名を確認できない: $file${pub:+ $pub}" ;;
+  esac
 }
 
 check_one() {
@@ -300,12 +401,12 @@ check_one() {
     mise-tool) mise_signature "$name" ;;
     pin)
       case "$name" in
-        pin:gitleaks) release_provenance "$repo" "v$cand" "v$cur"; attest_release_asset "$repo" "v$cand" "gitleaks_${cand}_linux_x64.tar.gz" ;;
-        pin:nvim) release_provenance "$repo" "v$cand" "v$cur"; attest_release_asset "$repo" "v$cand" "nvim-linux-*.tar.gz" ;;
-        pin:safe-chain) release_provenance "$repo" "$cand" "$cur"; attest_release_asset "$repo" "$cand" "install-safe-chain.sh" ;;
+        pin:gitleaks) release_provenance "$repo" "v$cand" "v$cur"; attest_release_asset "$repo" "v$cand" "gitleaks_${cand}_linux_x64.tar.gz" "v$cur" "gitleaks_${cur}_linux_x64.tar.gz" ;;
+        pin:nvim) release_provenance "$repo" "v$cand" "v$cur"; attest_release_asset "$repo" "v$cand" "nvim-linux-*.tar.gz" "v$cur" "nvim-linux-*.tar.gz" ;;
+        pin:safe-chain) release_provenance "$repo" "$cand" "$cur"; attest_release_asset "$repo" "$cand" "install-safe-chain.sh" "$cur" "install-safe-chain.sh" ;;
         *) echo "署名なし（commit の SHA で固定）" ;;
       esac ;;
-    uv-tool) pypi_provenance "${repo#pypi:}" "$cand" ;;
+    uv-tool) pypi_provenance "${repo#pypi:}" "$cand" "$cur" ;;
     brew-formula|brew-dep)
       if [ -z "$core" ]; then echo "formula の sha256 のみ（第三者 tap）"
       elif grep -qxF "$name" "$OUT/brew/source-build.txt" 2>/dev/null; then echo "ソースからビルドするので attestation は検証されない（formula の sha256 のみ）"
@@ -315,7 +416,7 @@ check_one() {
     gh-ext-precompiled)
       local plat=$PLAT; echo "$marks" | grep -q Rosetta && plat=darwin-amd64
       release_provenance "$repo" "$cand" "$cur"
-      attest_release_asset "$repo" "$cand" "*$plat" ;;
+      attest_release_asset "$repo" "$cand" "*$plat" "$cur" "*$plat" ;;
     gh-ext-script|zeno) echo "署名なし（commit で固定）" ;;
   esac
 
@@ -323,7 +424,7 @@ check_one() {
   case "$kind:$name" in
     pin:pin:*/*) compare_action "$name" "$repo" "$marks" ;;
     *) case "$kind" in
-    gh-ext-script|zeno) show_compare "$repo" "$cur" "$cand" "$name" ;;
+    gh-ext-script|zeno) compare_pinned "$repo" "$cur" "$cand" "$name" ;;
     gh-ext-precompiled) show_compare "$repo" "$cur" "$cand" "$name" ;;
     brew-formula|brew-dep|brew-cask) brew_diff "$kind" "$name" "$cur" "$cand" "$repo" "$marks" "$core" ;;
     *)
@@ -351,11 +452,12 @@ check_one() {
 # 全候補だと千行を超えるので、表示は候補ごとの要約にし、全文は REPORT を Read で読む。
 awk '
   function out() { if (h) print h " | advisory " a " 件" (u ? " | SHA 固定でない uses " u " 件" : "") (s ? " | " s : "") (w ? " | " w : "") " | " (r ? r : "確認の記録なし") }
-  /^## /{ out(); h=$0; a=0; u=0; s=""; w=""; r=""; next }
+  /^## /{ out(); h=$0; a=0; u=0; s=""; w=""; r=""; sig=0; next }
+  /^### /{ sig=($0 ~ /署名/) }
   /^確認の記録: /{ sub(/^確認の記録: /, ""); r=$0 }
   /^- GHSA|^- CVE|^- GO-|^- PYSEC|^- RUSTSEC|^- OSV /{ a++ }
   /^  uses: /{ u++ }
-  /attestation:|provenance|checksums のファイル: 不一致|digest=.*不一致|^mise が検証|^署名|^差し替えの疑い/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
+  sig && /attestation:|provenance|checksums のファイル: 不一致|digest=.* 不一致|^mise が検証|^ *署名|^差し替えの/{ sub(/^[ -]*/, ""); s = s (s ? "; " : "") $0 }
   /compare が失敗|tag が見つからない|repo が分からない|GitHub に無い|コード確認不可/{ w = w (w ? "; " : "") $0 }
   END{ out() }
 ' "$REPORT"
