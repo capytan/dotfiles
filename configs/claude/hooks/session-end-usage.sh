@@ -54,9 +54,11 @@ aggregate_with_ccusage() {
 # ~/.claude/projects/**/*.jsonl を走査し、record.message.usage を合算する。
 # timestamp は ISO 8601 UTC (`...Z`) なのでローカル日付に変換して比較する。
 aggregate_with_python() {
+    # cwd が開いたプロジェクトだと、mise の shim がプロジェクトの設定の python を選ぶ
+    cd / || return 1
     command -v python3 >/dev/null 2>&1 || return 1
 
-    # -I が無いと、開いたプロジェクトの json.py などが標準ライブラリの代わりに実行される
+    # -I が無いと、cwd や PYTHONPATH の json.py などが標準ライブラリの代わりに実行される
     python3 -I - <<'PYEOF'
 import json
 import os
