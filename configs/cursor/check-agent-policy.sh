@@ -15,6 +15,11 @@ check() {
 # Cursor は JSONC も読むが、jq で検査できるようにコメントを書かない
 check "$sandbox" . "not valid JSON"
 check "$permissions" . "not valid JSON"
+# jq は重複キーの最後の値だけを残し、BOM と NUL より後ろを読み飛ばすので、内容をそのまま比べる
+for f in "$sandbox" "$permissions"; do
+  jq . "$f" | cmp -s - "$f" ||
+    { echo "$f: must match the output of 'jq .' (reformat it with jq .)" >&2; fail=1; }
+done
 check "$sandbox" '.networkPolicy.default == "deny" and .readBoundary == "workspace"' \
   "networkPolicy.default must be deny and readBoundary workspace"
 # type が insecure_none だと sandbox が丸ごと無効になる
